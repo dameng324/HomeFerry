@@ -18,7 +18,7 @@ use std::{
 use crate::xiaomi::Devices;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
-use model::{Graph, Subscriptions};
+use model::{Graph, Subscriptions, TimedWrite};
 use pairing::{Handshake, Pairing, Secure};
 use serde::Deserialize;
 use store::{Store, Topology};
@@ -386,6 +386,7 @@ async fn connection(socket: TcpStream, bridge: Arc<Bridge>, source: u64) -> io::
     let mut topology = bridge.graph.topology_changed.subscribe();
     let mut reconnect_at = None;
     let mut subscriptions = Subscriptions::new();
+    let mut timed_write = TimedWrite::default();
     let mut deadline = Instant::now() + CLEAR_IDLE;
     loop {
         if session
@@ -429,9 +430,10 @@ async fn connection(socket: TcpStream, bridge: Arc<Bridge>, source: u64) -> io::
                             bridge.graph.accessories(&bridge.store.id)
                         },
                         ("GET", "/characteristics") => bridge.graph.get(&request.target, &subscriptions, &bridge.store.id),
+                        ("PUT", "/prepare") => timed_write.prepare(&request.body, source),
                         ("PUT", "/characteristics") => {
                             if subscriptions.is_empty() { events = bridge.graph.changes.subscribe(); }
-                            bridge.graph.put(&request.body, &mut subscriptions, source).await
+                            bridge.graph.put(&request.body, &mut subscriptions, &mut timed_write, source).await
                         }
                         ("POST", "/pair-setup" | "/pair-verify") => Response::empty(400),
                         ("POST", "/pairings") => bridge.pairing.manage(session, &request.body).await,
@@ -473,7 +475,7 @@ async fn connection(socket: TcpStream, bridge: Arc<Bridge>, source: u64) -> io::
                             response
                         }
                         ("POST", "/identify") => Response::empty(204),
-                        ("GET", "/accessories") | ("GET" | "PUT", "/characteristics") => {
+                        ("GET", "/accessories") | ("GET" | "PUT", "/characteristics") | ("PUT", "/prepare") => {
                             Response::json(470, serde_json::json!({"status": -70411}))
                         }
                         (_, "/accessories" | "/characteristics" | "/pairings") => Response::empty(470),

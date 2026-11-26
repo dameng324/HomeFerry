@@ -12,6 +12,8 @@ Log value writes with their public HAP service and characteristic types, routing
 
 The 12:36 local-time retest used the iPhone Home Cool mode menu. The verified controller fetched configuration revision 35 with all thermostat values available. Characteristic requests in the window contained reads and subscription changes. Value writes totaled zero. A signed provider read found the unit still powered off. Verified unsupported request logging covers requests outside the characteristic endpoint, including Prepare attempts.
 
+The next retest at 12:41 logged `PUT /prepare` as an unsupported verified request. The `404` explains why no value write followed. [Timed-write implementation](0035-homekit-timed-writes.md)
+
 ## Verification
 
 - Verify classification for thermostat mode, thermostat temperature, light power and unknown characteristics.

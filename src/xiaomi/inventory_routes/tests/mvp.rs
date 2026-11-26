@@ -558,12 +558,35 @@ async fn command(session: &SecureSession, pair: (u64, u64), value: Value) -> i64
 }
 
 async fn batch_command(session: &SecureSession, actions: &[((u64, u64), Value)]) -> Vec<i64> {
+    climate_command_batch(session, actions, false).await
+}
+
+async fn climate_command_batch(
+    session: &SecureSession,
+    actions: &[((u64, u64), Value)],
+    timed: bool,
+) -> Vec<i64> {
     let chars: Vec<_> = actions
         .iter()
         .map(|&((aid, iid), ref value)| json!({"aid":aid,"iid":iid,"value":value,"r":true}))
         .collect();
-    let body = json!({"characteristics":chars}).to_string();
+    let mut body = json!({"characteristics":chars});
+    if timed {
+        body["pid"] = json!(55);
+    }
+    let body = body.to_string();
     loop {
+        if timed {
+            let prepared = session
+                .request("PUT", "/prepare", MEDIA, br#"{"pid":55,"ttl":5000}"#)
+                .await
+                .unwrap();
+            assert_eq!(prepared.status, 200);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&prepared.body).unwrap(),
+                json!({"status":0})
+            );
+        }
         let response = session
             .request("PUT", "/characteristics", MEDIA, body.as_bytes())
             .await
@@ -636,7 +659,7 @@ async fn verify_controls(
     // Home can send the temperature first in the same request. Auto from Siri
     // resolves to Cool because 23.7 °C is below the observed 28 °C.
     let actions = [(set_temperature, json!(23.7)), (set_mode, json!(3))];
-    assert_eq!(batch_command(session, &actions).await, [0, 0]);
+    assert_eq!(climate_command_batch(session, &actions, true).await, [0, 0]);
     assert!(cloud.air_active.load(SeqCst));
     assert_eq!(cloud.air_mode.load(SeqCst), 9);
     assert_eq!(cloud.air_target_half_degrees.load(SeqCst), 47);

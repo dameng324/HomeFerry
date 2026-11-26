@@ -1,11 +1,12 @@
 use std::{
     collections::BTreeSet,
     sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
 };
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::broadcast;
+use tokio::{sync::broadcast, time::Instant};
 
 use super::{
     live::{CommandResponse, HVAC_MODE_IID, HVAC_TEMP_IID, HVAC_UNITS_IID, Live},
@@ -36,6 +37,35 @@ pub(super) struct Change {
 }
 
 pub(super) type Subscriptions = BTreeSet<(u64, u64)>;
+
+#[derive(Default)]
+pub(super) struct TimedWrite {
+    prepared: Option<(u64, Instant)>,
+}
+
+#[derive(Deserialize)]
+struct Preparation {
+    pid: u64,
+    ttl: std::num::NonZeroU32,
+}
+
+impl TimedWrite {
+    pub(super) fn prepare(&mut self, body: &[u8], session: u64) -> Response {
+        let Ok(preparation) = serde_json::from_slice::<Preparation>(body) else {
+            return Response::json(400, json!({"status": BAD_VALUE}));
+        };
+        let ttl = Duration::from_millis(u64::from(preparation.ttl.get()));
+        self.prepared = Some((preparation.pid, Instant::now() + ttl));
+        tracing::debug!(session, "HomeKit timed write prepared");
+        Response::json(200, json!({"status": 0}))
+    }
+
+    fn consume(&mut self, pid: u64) -> bool {
+        self.prepared
+            .take()
+            .is_some_and(|(expected, expires)| pid == expected && Instant::now() < expires)
+    }
+}
 
 #[derive(Deserialize)]
 struct Batch {
@@ -244,6 +274,7 @@ impl Graph {
         &self,
         body: &[u8],
         subscriptions: &mut Subscriptions,
+        timed_write: &mut TimedWrite,
         source: u64,
     ) -> Response {
         let Ok(batch) = serde_json::from_slice::<Batch>(body) else {
@@ -252,7 +283,10 @@ impl Graph {
         if batch.characteristics.is_empty() || batch.characteristics.len() > MAX_BATCH {
             return Response::json(400, json!({ "status": OUT_OF_RESOURCES }));
         }
-        if batch.pid.is_some() {
+        if let Some(pid) = batch.pid
+            && !timed_write.consume(pid)
+        {
+            tracing::debug!(session = source, "HomeKit timed write rejected");
             let rejected: Vec<_> = batch
                 .characteristics
                 .iter()
@@ -268,6 +302,7 @@ impl Graph {
         tracing::debug!(
             session = source,
             value_writes,
+            timed = batch.pid.is_some(),
             subscription_updates = batch
                 .characteristics
                 .iter()

@@ -14,6 +14,7 @@ async fn setup_challenge_and_unverified_http_routes() {
             ("GET", "/accessories"),
             ("GET", "/characteristics?id=2.8"),
             ("PUT", "/characteristics"),
+            ("PUT", "/prepare"),
             ("POST", "/pairings"),
         ] {
             let result = connection.request(method, path, JSON, b"").await.unwrap();
@@ -97,6 +98,7 @@ async fn execute_write_without_preparation_has_no_side_effect() {
         .put(
             br#"{"pid":42,"characteristics":[{"aid":2,"iid":8,"value":true,"ev":true}]}"#,
             &mut subscriptions,
+            &mut TimedWrite::default(),
             17,
         )
         .await;
@@ -111,6 +113,137 @@ async fn execute_write_without_preparation_has_no_side_effect() {
         serde_json::from_slice::<Value>(&response.body).unwrap()["characteristics"][0]["value"],
         false
     );
+}
+
+#[tokio::test]
+async fn prepare_write_can_only_execute_once_on_the_prepared_session() {
+    let temp = tempfile::tempdir().unwrap();
+    let (server, address) = launch(&temp.path().join("state"), "Timed write fixture", false)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(12), async {
+        let controller = ControllerKeypair::generate(ADMIN_ID.into());
+        let (pairing, session) = hap_pairing::pair(
+            HapConnection::connect(address).await.unwrap(),
+            SETUP_CODE,
+            &controller,
+        )
+        .await
+        .unwrap();
+        let saved = StoredAccessory {
+            pairing,
+            transport: StoredTransport::Ip { addr: address },
+        };
+        let second = hap_pairing::connect(&saved, &controller).await.unwrap();
+        let prepare = |pid, ttl| json!({"pid":pid, "ttl":ttl});
+        let execute =
+            |pid, value| json!({"pid":pid, "characteristics":[{"aid":2,"iid":8,"value":value}]});
+        for ttl in [json!(0), json!(-1), json!(4_294_967_296_u64), json!("1000")] {
+            assert_eq!(
+                request(&session, "PUT", "/prepare", prepare(1337, ttl))
+                    .await
+                    .unwrap()
+                    .status,
+                400
+            );
+        }
+        let prepared = request(&session, "PUT", "/prepare", prepare(1337, json!(1000)))
+            .await
+            .unwrap();
+        assert_eq!(prepared.status, 200);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&prepared.body).unwrap(),
+            json!({"status":0})
+        );
+        let wrong_connection = request(&second, "PUT", "/characteristics", execute(1337, true))
+            .await
+            .unwrap();
+        assert_eq!(wrong_connection.status, 207);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&wrong_connection.body).unwrap()["characteristics"][0]
+                ["status"],
+            -70410
+        );
+        assert_eq!(
+            request(&session, "PUT", "/characteristics", execute(1337, true))
+                .await
+                .unwrap()
+                .status,
+            204
+        );
+        assert_eq!(
+            request(&session, "PUT", "/characteristics", execute(1337, false))
+                .await
+                .unwrap()
+                .status,
+            207
+        );
+        let read = session
+            .request("GET", "/characteristics?id=2.8", JSON, b"")
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&read.body).unwrap()["characteristics"][0]["value"],
+            true
+        );
+
+        assert_eq!(
+            request(&session, "PUT", "/prepare", prepare(1337, json!(1000)))
+                .await
+                .unwrap()
+                .status,
+            200
+        );
+        assert_eq!(
+            request(&session, "PUT", "/prepare", prepare(13337, json!(100)))
+                .await
+                .unwrap()
+                .status,
+            200
+        );
+        assert_eq!(
+            request(&session, "PUT", "/characteristics", execute(1337, false))
+                .await
+                .unwrap()
+                .status,
+            207
+        );
+        assert_eq!(
+            request(&session, "PUT", "/prepare", prepare(13337, json!(25)))
+                .await
+                .unwrap()
+                .status,
+            200
+        );
+        tokio::time::sleep(Duration::from_millis(75)).await;
+        assert_eq!(
+            request(&session, "PUT", "/characteristics", execute(13337, false))
+                .await
+                .unwrap()
+                .status,
+            207
+        );
+
+        assert_eq!(
+            request(&session, "PUT", "/prepare", prepare(77, json!(1000)))
+                .await
+                .unwrap()
+                .status,
+            200
+        );
+        drop(session);
+        let reconnected = hap_pairing::connect(&saved, &controller).await.unwrap();
+        assert_eq!(
+            request(&reconnected, "PUT", "/characteristics", execute(77, false))
+                .await
+                .unwrap()
+                .status,
+            207
+        );
+        server.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
 }
 
 fn topology() -> Topology {
@@ -246,7 +379,12 @@ async fn mixed_read_and_write_results_report_each_characteristic() {
         {"aid":8,"iid":8,"value":true},
     ]});
     let response = graph
-        .put(body.to_string().as_bytes(), &mut subscriptions, 17)
+        .put(
+            body.to_string().as_bytes(),
+            &mut subscriptions,
+            &mut TimedWrite::default(),
+            17,
+        )
         .await;
     assert_eq!(response.status, 207);
     assert_eq!(
