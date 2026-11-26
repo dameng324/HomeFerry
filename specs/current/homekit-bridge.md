@@ -18,7 +18,7 @@ For mDNS, select an IPv4 address actually assigned to the host on a trusted LAN.
 }
 ```
 
-The listener accepts only a specific loopback, private, or link-local IPv4 address. mDNS requires a nonloopback address, enables the selected interface and advertises `_hap._tcp.local.`. Port `0` is allowed for an ephemeral port. Management remains on loopback. For initial pairing, open the HomeFerry dashboard on the host and use **Connections → Apple Home Bridge → Show pairing QR code**. Scan the code through **Add Accessory** in iPhone Home on the same LAN. The bridge must be unpaired and advertising. The QR setup ID derives from the persisted bridge identifier and matches the mDNS `sh` record. Manual code entry is also available. Transient Pair-Setup, timed writes and accessory certification are outside this implementation.
+The listener accepts only a specific loopback, private, or link-local IPv4 address. mDNS requires a nonloopback address, enables the selected interface and advertises `_hap._tcp.local.`. Port `0` is allowed for an ephemeral port. Management remains on loopback. For initial pairing, open the HomeFerry dashboard on the host and use **Connections → Apple Home Bridge → Show pairing QR code**. Scan the code through **Add Accessory** in iPhone Home on the same LAN. The bridge must be unpaired and advertising. The QR setup ID derives from the persisted bridge identifier and matches the mDNS `sh` record. Manual code entry is also available. Transient Pair-Setup, timed writes and accessory certification are outside this implementation. An Execute Write request containing a `pid` fails with `-70410` for every item and has no side effects.
 
 ## Regression tests
 
@@ -26,10 +26,12 @@ The Rust workspace suite exercises authenticated HAP requests with an independen
 
 ## Protocol and storage
 
+The [public specification and ADK audit](../features/0030-light-toggle-hap-audit.md#hap-ip-review) records the verified behavior and remaining compatibility choices.
+
 - Bridge accessory `1` publishes HAP Protocol Information and the Version characteristic.
 - **Refresh Apple Home** increments the persisted configuration number and republishes mDNS. **Clear pairings** is a separate confirmed action that revokes all HomeKit controller pairings for this bridge and allows QR setup again.
 
-- Pair-Setup provisions an administrator. Pair-Verify upgrades a TCP connection to encrypted HAP access. Unverified characteristic and topology requests are denied. Only verified administrators can list or edit controller pairings. Removing the last administrator clears the pairing set, which invalidates existing sessions.
+- Pair-Setup provisions an administrator. Pair-Verify upgrades a TCP connection to encrypted HAP access. Unverified characteristic and topology requests are denied with `470` and HAP `-70411`. A paired bridge denies `/identify` with `400` and `-70401`. Only verified administrators can list or edit controller pairings. Removing the last administrator clears the pairing set, which invalidates existing sessions.
 - Authenticated controllers can fetch `/accessories`, read and write characteristic values and subscribe to change notifications. Malformed characteristic IDs return HTTP `400` with HAP status `-70410`. A subscription for a known characteristic without the `ev` permission reports `-70406`. Mixed batches report each characteristic's status. The accessory database includes `value: null` for an unavailable readable characteristic. A direct read of that characteristic returns a communication failure. A characteristic request accepts up to 256 reads or subscription entries. Events propagate to subscribed sessions other than the writing connection. Idempotent writes do not emit events. Slow consumers that lag the bounded queue must reconnect and read current state.
 - The bridge uses AID `1`, the switch AID `2`, and the optional second switch AID `3`. Both switches have service IID `7` and `On` IID `8`. Rename, address changes and removing the second switch preserve these synthetic IDs. Live devices allocate AIDs starting at `4`.
 - `HOMEFERRY_STATE_DIR/hap.redb` persists the bridge identifier, signing key, controller keys and permissions, and topology revision. A changed switch name, second-switch selection or bridge firmware version bumps the advertised configuration number. Corrupt state fails startup rather than silently re-pairing. Shut down before copying the database for backup. Keep only one active instance of a restored bridge identity.

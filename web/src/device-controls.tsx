@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, explain, HttpError, type ControlKind, type ControlValue, type Device, type DeviceChannel, type DevicePower, type LightLevel } from './api';
 import { Thermostat } from './thermostat';
+import { lightAppearance } from './light-appearance';
 
 export function controlKind(device: Device): ControlKind | null {
   if (device.spec_type?.startsWith('urn:miot-spec-v2:device:switch:')) return 'switches';
@@ -99,21 +100,29 @@ export function useDevicePower(enabled: boolean, paused: boolean, layout: string
   return { values, update };
 }
 
-export function PowerButton({ kind, label, on, busy, disabled, change }: {
+export function PowerButton({ kind, label, on, busy, disabled, change, brightness, kelvin }: {
   kind: ControlKind;
   label: string;
   on: boolean | null;
   busy: boolean;
   disabled: boolean;
   change: (value: boolean) => void;
+  brightness?: number | null;
+  kelvin?: number | null;
 }) {
-  const check = kind === 'lights';
-  return <button type="button" className={check ? 'power-control power-check' : 'power-control'}
-    role={check ? undefined : 'switch'} aria-label={on === null ? `${label}，状态未知` : label}
-    aria-checked={check ? undefined : on ?? false} aria-pressed={check ? on ?? undefined : undefined}
+  const light = kind === 'lights';
+  return <button type="button" className={light ? 'power-control light-toggle' : 'power-control'}
+    role={light ? undefined : 'switch'} aria-label={on === null ? `${label}，状态未知` : label}
+    aria-checked={light ? undefined : on ?? false} aria-pressed={light ? on ?? undefined : undefined}
     disabled={disabled || busy || on === null} onClick={() => change(!on)}>
-    {check
-      ? <span className="power-check-mark" aria-hidden="true">{on === true ? '✓' : ''}</span>
+    {light
+      ? <span className="light-toggle-icon" style={on === true ? lightAppearance(brightness, kelvin) : undefined}>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M9 17h6m-5 4h4M8 12a5 5 0 1 1 8 0c-1 1-1 3-1 3H9s0-2-1-3Z" />
+            {on === true && <path d="M3 10h2m14 0h2M5 4l1.5 1.5M19 4l-1.5 1.5M12 1v1.5" />}
+            {on === false && <path d="m4 3 16 16" />}
+          </svg>
+        </span>
       : <span className="power-track" data-on={on === true} aria-hidden="true"><span /></span>}
     <span>{busy ? '处理中…' : on === null ? '状态未知' : on ? '开' : '关'}</span>
   </button>;
@@ -163,7 +172,12 @@ export function DeviceDialog({ device, kind, close, onPower }: {
   const [attempt, setAttempt] = useState(0);
 
   const publishPower = useCallback((values: DeviceChannel[]) => {
-    onPower({ id: device.id, primary: values[0]?.siid ?? null, channels: values.length, on: values[0]?.on ?? null });
+    const first = values[0];
+    onPower({
+      id: device.id, primary: first?.siid ?? null, channels: values.length, on: first?.on ?? null,
+      brightness: first?.brightness?.value ?? undefined,
+      color_temperature: first?.color_temperature?.value ?? undefined,
+    });
   }, [device.id, onPower]);
 
   useEffect(() => {
@@ -227,7 +241,7 @@ export function DeviceDialog({ device, kind, close, onPower }: {
       } else {
         const next = channels.map(value => value.siid === channel.siid ? changeChannel(value, command, acknowledged) : value);
         setChannels(next);
-        if (command.field === 'power') publishPower(next);
+        if (command.field === 'power' || command.field === 'brightness' || command.field === 'color_temperature') publishPower(next);
       }
       setPending(null);
     }
@@ -259,7 +273,7 @@ export function DeviceDialog({ device, kind, close, onPower }: {
         return <section className="device-channel" key={channel.siid}>
           <div className="device-channel-heading">
             <h3>{name}</h3>
-            <PowerButton kind={kind} label={`${name}电源`} on={channel.on} busy={pending === channel.siid} disabled={disabled} change={value => void apply(channel, { field: 'power', value })} />
+            <PowerButton kind={kind} label={`${name}电源`} on={channel.on} brightness={channel.brightness?.value} kelvin={channel.color_temperature?.value} busy={pending === channel.siid} disabled={disabled} change={value => void apply(channel, { field: 'power', value })} />
           </div>
           {channel.brightness && <LightAdjustment key={`brightness:${attempt}:${channel.brightness.value}`} level={channel.brightness} label="亮度" unit="%" disabled={disabled}
             apply={value => void apply(channel, { field: 'brightness', value })} />}

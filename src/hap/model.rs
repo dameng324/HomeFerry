@@ -40,6 +40,12 @@ pub(super) type Subscriptions = BTreeSet<(u64, u64)>;
 #[derive(Deserialize)]
 struct Batch {
     characteristics: Vec<Write>,
+    #[serde(default, deserialize_with = "timed_pid")]
+    pid: Option<u64>,
+}
+
+fn timed_pid<'de, D: serde::Deserializer<'de>>(parser: D) -> Result<Option<u64>, D::Error> {
+    u64::deserialize(parser).map(Some)
 }
 #[derive(Deserialize)]
 struct Write {
@@ -245,6 +251,14 @@ impl Graph {
         };
         if batch.characteristics.is_empty() || batch.characteristics.len() > MAX_BATCH {
             return Response::json(400, json!({ "status": OUT_OF_RESOURCES }));
+        }
+        if batch.pid.is_some() {
+            let rejected: Vec<_> = batch
+                .characteristics
+                .iter()
+                .map(|write| json!({"aid": write.aid, "iid": write.iid, "status": BAD_VALUE}))
+                .collect();
+            return Response::json(207, json!({"characteristics": rejected}));
         }
         let mut result = Vec::new();
         let mut multi = false;

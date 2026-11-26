@@ -52,6 +52,7 @@ struct Provider {
     writes: AtomicUsize,
     reject_writes: AtomicBool,
     offline: AtomicBool,
+    stale_switch_read: AtomicBool,
     hold_inventory: AtomicBool,
     release_inventory: Notify,
 }
@@ -173,6 +174,9 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                         let piid = key["piid"].as_u64().unwrap();
                         let (code, value) = match (did, siid, piid) {
                             ("switch", 2, 1) if state.offline.load(SeqCst) => (-1, Value::Null),
+                            ("switch", 2, 1) if state.stale_switch_read.swap(false, SeqCst) => {
+                                (0, json!(false))
+                            }
                             ("switch", 2, 1) => (0, json!(state.switch.load(SeqCst))),
                             ("humidity-sensor", 2, 1) => (0, json!(state.humidity.load(SeqCst))),
                             ("temperature-sensor", 2, 1) => (0, json!(21.5)),
@@ -828,6 +832,11 @@ async fn dashboard_controls_switch_channels_without_homekit_selection() {
         cloud.reject_writes.store(false, SeqCst);
         let ordinary = json!({"id":"switch","siid":2,"field":"power","value":true});
         assert_eq!(switch_request(app, "write", ORIGIN, ordinary).await.status(), StatusCode::NO_CONTENT);
+        // A successful write can be followed by one stale provider observation.
+        assert!(cloud.switch.load(SeqCst));
+        cloud.stale_switch_read.store(true, SeqCst);
+        let first_poll = switch_json(switch_request(app, "power", ORIGIN, json!({"ids":["switch"]})).await).await;
+        assert_eq!(first_poll[0]["on"], false);
         let status = switch_json(switch_request(app, "state", ORIGIN, json!({"id":"switch"})).await).await;
         assert_eq!(status["channels"][0]["on"], true);
         cloud.offline.store(true, SeqCst);
@@ -875,7 +884,7 @@ async fn dashboard_controls_light_power_levels_and_mode() {
             cards,
             json!([
                 {"id":"switch","primary":2,"channels":1,"on":false},
-                {"id":"light","primary":2,"channels":1,"on":false},
+                {"id":"light","primary":2,"channels":1,"on":false,"brightness":45,"color_temperature":3000},
                 {"id":"basic-light","primary":2,"channels":1,"on":true}
             ])
         );

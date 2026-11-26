@@ -149,6 +149,10 @@ struct PowerView {
     primary: Option<u16>,
     channels: usize,
     on: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    brightness: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color_temperature: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -314,20 +318,42 @@ async fn power(
             let mut channels = target.channels(profile);
             let first = channels.next();
             let count = first.map_or(0, |_| channels.count() + 1);
-            let key = first.map(|channel| target.property(channel.siid, channel.power));
-            keys.extend(key.iter().cloned());
-            Some((target.id, count, key))
+            if let Some(channel) = first {
+                keys.insert(target.property(channel.siid, channel.power));
+                for property in [channel.brightness, channel.color_temperature]
+                    .into_iter()
+                    .flatten()
+                {
+                    keys.insert(target.property(channel.siid, property.piid));
+                }
+            }
+            Some((target, count, first))
         })
         .collect::<Vec<_>>();
     let values = read(inner, snapshot.clone(), keys).await?;
     Ok(Json(
         cards
             .into_iter()
-            .map(|(id, channels, key)| PowerView {
-                id: id.into(),
-                channels,
-                primary: key.as_ref().map(|key| key.siid),
-                on: key.as_ref().and_then(|key| power_value(values.get(key))),
+            .map(|(target, channels, first)| {
+                let level = |property: LevelProperty| {
+                    let channel = first?;
+                    level_value(
+                        property,
+                        values.get(&target.property(channel.siid, property.piid)),
+                    )
+                };
+                PowerView {
+                    id: target.id.into(),
+                    channels,
+                    primary: first.map(|channel| channel.siid),
+                    on: first.and_then(|channel| {
+                        power_value(values.get(&target.property(channel.siid, channel.power)))
+                    }),
+                    brightness: first.and_then(|channel| channel.brightness).and_then(level),
+                    color_temperature: first
+                        .and_then(|channel| channel.color_temperature)
+                        .and_then(level),
+                }
             })
             .collect(),
     ))
@@ -380,16 +406,12 @@ async fn state(
             let value = |piid| at((channel.siid, piid));
             let level = |property: LevelProperty| {
                 let (min, max, step) = property.level.native_range();
-                let current = value(property.piid)
-                    .and_then(Value::as_u64)
-                    .and_then(|value| u32::try_from(value).ok())
-                    .filter(|value| (min..=max).contains(value));
                 LevelView {
                     min,
                     max,
                     step,
                     writable: property.writable,
-                    value: current,
+                    value: level_value(property, value(property.piid)),
                 }
             };
             ChannelView {
@@ -607,6 +629,12 @@ fn cloud_status(error: Error) -> StatusCode {
         Error::RateLimited => StatusCode::TOO_MANY_REQUESTS,
         _ => StatusCode::BAD_GATEWAY,
     }
+}
+
+fn level_value(property: LevelProperty, value: Option<&Value>) -> Option<u32> {
+    let (min, max, _) = property.level.native_range();
+    let level = u32::try_from(value?.as_u64()?).ok()?;
+    (min..=max).contains(&level).then_some(level)
 }
 
 fn power_value(value: Option<&Value>) -> Option<bool> {

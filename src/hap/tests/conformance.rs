@@ -18,7 +18,23 @@ async fn setup_challenge_and_unverified_http_routes() {
         ] {
             let result = connection.request(method, path, JSON, b"").await.unwrap();
             assert_eq!(result.status, 470, "{method} {path}");
+            if path == "/pairings" {
+                assert!(result.body.is_empty());
+            } else {
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&result.body).unwrap(),
+                    json!({"status": -70411})
+                );
+            }
         }
+        assert_eq!(
+            connection
+                .request("POST", "/identify", JSON, b"")
+                .await
+                .unwrap()
+                .status,
+            204
+        );
         let result = connection
             .request(
                 "POST",
@@ -41,10 +57,60 @@ async fn setup_challenge_and_unverified_http_routes() {
         assert_eq!(get(6), [2]);
         assert_eq!(get(2).len(), 16);
         assert_eq!(get(3).len(), 384);
+        drop(connection);
+        let controller = ControllerKeypair::generate(ADMIN_ID.into());
+        let (_, session) = hap_pairing::pair(
+            HapConnection::connect(address).await.unwrap(),
+            SETUP_CODE,
+            &controller,
+        )
+        .await
+        .unwrap();
+        let mut unverified = HapConnection::connect(address).await.unwrap();
+        for result in [
+            unverified
+                .request("POST", "/identify", JSON, b"")
+                .await
+                .unwrap(),
+            session
+                .request("POST", "/identify", JSON, b"")
+                .await
+                .unwrap(),
+        ] {
+            assert_eq!(result.status, 400);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&result.body).unwrap(),
+                json!({"status": -70401})
+            );
+        }
         server.shutdown().await.unwrap();
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn execute_write_without_preparation_has_no_side_effect() {
+    let graph = model::Graph::new(topology(), None);
+    let mut subscriptions = model::Subscriptions::new();
+    let response = graph
+        .put(
+            br#"{"pid":42,"characteristics":[{"aid":2,"iid":8,"value":true,"ev":true}]}"#,
+            &mut subscriptions,
+            17,
+        )
+        .await;
+    assert_eq!(response.status, 207);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&response.body).unwrap(),
+        json!({"characteristics":[{"aid":2,"iid":8,"status":-70410}]})
+    );
+    assert!(subscriptions.is_empty());
+    let response = graph.get("/characteristics?id=2.8", &subscriptions, "fixture");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&response.body).unwrap()["characteristics"][0]["value"],
+        false
+    );
 }
 
 fn topology() -> Topology {

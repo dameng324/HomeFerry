@@ -112,10 +112,9 @@ select { padding: .47rem; border: 1px solid #cbdadf; border-radius: 8px; min-hei
 .power-track { display: inline-flex; align-items: center; width: 30px; height: 18px; padding: 2px; border-radius: 12px; background: #697c82; }
 .power-track[data-on="true"] { background: #087c6e; justify-content: flex-end; }
 .power-track span { display: block; width: 14px; height: 14px; border-radius: 50%; background: white; }
-.power-check { padding-inline: .5rem; border: 1px solid #cbdadf; border-radius: 8px; background: #fff; }
-.power-check-mark { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid #697c82; border-radius: 4px; font-weight: 750; line-height: 1; }
-.power-check[aria-pressed="true"] { color: #684402; background: #fff5d9; border-color: #e5bb5f; }
-.power-check[aria-pressed="true"] .power-check-mark { border-color: #795009; color: #fff; background: #795009; }
+.light-toggle { padding-inline: .45rem .6rem; border: 1px solid #cbdadf; border-radius: 9px; background: #fff; }
+.light-toggle-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: #eef2f3; color: #465d66; }
+.light-toggle[aria-pressed="true"] { border-color: #94aab2; }
 .device-dialog { margin: auto; width: min(520px, calc(100% - 2rem)); max-height: min(85vh, 720px); padding: 0; overflow: auto; border: 1px solid var(--edge); border-radius: 14px; background: white; color: inherit; box-shadow: 0 20px 60px #153e422e; }
 .device-dialog::backdrop { background: #142c38a3; }
 .device-dialog-heading, .device-dialog-footer { padding: .9rem 1rem; display: flex; align-items: flex-start; gap: .75rem; }

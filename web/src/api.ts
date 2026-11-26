@@ -56,6 +56,8 @@ export interface DevicePower {
   primary: number | null;
   channels: number;
   on: boolean | null;
+  brightness?: number;
+  color_temperature?: number;
 }
 
 export interface LightLevel {

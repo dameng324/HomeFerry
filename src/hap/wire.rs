@@ -188,11 +188,18 @@ impl Wire {
             _ => "Error",
         };
         let connection_header = if close { "Connection: close\r\n" } else { "" };
+        let headers = match response.status {
+            204 => String::new(),
+            _ if response.body.is_empty() => "Content-Length: 0\r\n".into(),
+            _ => format!(
+                "Content-Type: {}\r\nContent-Length: {}\r\n",
+                response.content_type,
+                response.body.len()
+            ),
+        };
         let mut message = format!(
-            "{version} {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{connection_header}\r\n",
-            response.status,
-            response.content_type,
-            response.body.len()
+            "{version} {} {reason}\r\n{headers}{connection_header}\r\n",
+            response.status
         )
         .into_bytes();
         message.extend_from_slice(&response.body);
@@ -285,6 +292,23 @@ mod tests {
         );
         assert!(parse(b"GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n").is_err());
     }
+    #[tokio::test]
+    async fn no_content_has_no_body_headers() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut wire = Wire::new(socket);
+        wire.write(Response::empty(204), false, false)
+            .await
+            .unwrap();
+        drop(wire);
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).await.unwrap();
+        assert_eq!(bytes, b"HTTP/1.1 204 No Content\r\n\r\n");
+    }
+
     #[tokio::test]
     async fn reassembles_records_and_http_messages_across_tcp_chunks() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

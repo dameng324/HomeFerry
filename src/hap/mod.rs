@@ -419,7 +419,9 @@ async fn connection(socket: TcpStream, bridge: Arc<Bridge>, source: u64) -> io::
                 let Some(request) = request? else { break; };
                 let route = request.target.split('?').next().unwrap_or_default();
                 let mut accessories_revision = None;
-                let response = if let Some(session) = &session {
+                let response = if route == "/identify" && bridge.store.paired() {
+                    Response::json(400, serde_json::json!({"status": -70401}))
+                } else if let Some(session) = &session {
                     if !active(&bridge.store, session) { break; }
                     match (request.method.as_str(), route) {
                         ("GET", "/accessories") => {
@@ -431,6 +433,7 @@ async fn connection(socket: TcpStream, bridge: Arc<Bridge>, source: u64) -> io::
                             if subscriptions.is_empty() { events = bridge.graph.changes.subscribe(); }
                             bridge.graph.put(&request.body, &mut subscriptions, source).await
                         }
+                        ("POST", "/pair-setup" | "/pair-verify") => Response::empty(400),
                         ("POST", "/pairings") => bridge.pairing.manage(session, &request.body).await,
                         _ => Response::empty(404),
                     }
@@ -451,8 +454,12 @@ async fn connection(socket: TcpStream, bridge: Arc<Bridge>, source: u64) -> io::
                             }
                             response
                         }
-                        ("POST", "/identify") if !bridge.store.paired() => Response::empty(204),
-                        _ => Response::json(470, serde_json::json!({"status": -70401})),
+                        ("POST", "/identify") => Response::empty(204),
+                        ("GET", "/accessories") | ("GET" | "PUT", "/characteristics") => {
+                            Response::json(470, serde_json::json!({"status": -70411}))
+                        }
+                        (_, "/accessories" | "/characteristics" | "/pairings") => Response::empty(470),
+                        _ => Response::empty(404),
                     }
                 };
                 if route == "/characteristics" && session.is_some() {
