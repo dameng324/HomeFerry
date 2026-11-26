@@ -70,6 +70,8 @@ h2 { font-size: 1.05rem; font-weight: 720; }
 .summary h2 { color: var(--muted); font-size: .8rem; }
 .summary strong { display: block; font-size: 1.32rem; margin: .22rem 0 .2rem; }
 .summary p, .panel p { color: var(--muted); font-size: .85rem; }
+.summary-action { display: inline-block; margin-top: .45rem; color: var(--teal); font-size: .85rem; font-weight: 650; }
+.diagnostic-excerpt { flex-basis: 100%; max-width: 100%; padding: .5rem; border: 1px solid var(--edge); border-radius: 8px; }
 .setup-guide > p { margin: .6rem 0; }
 .setup-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .8rem; }
 .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 1.1rem; margin: .2rem 0 1.1rem; }

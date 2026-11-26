@@ -9,6 +9,7 @@ import { ApplianceCardReadings, RoomDeviceDialog, RoomReadings } from './room-re
 import { applianceKind } from './appliance-state';
 import { LoginGate } from './login-gate';
 import { setupProgress } from './setup-progress';
+import { authorizationStatus, bridgeStatus, diagnosticSummary, inventoryStatus } from './bridge-diagnostics';
 import './style.css';
 
 const paths = {
@@ -131,7 +132,7 @@ function App({ signOut }: { signOut?: () => void }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [requestId, setRequestId] = useState<string | null>(null);
+  const [failureRequest, setFailureRequest] = useState<HttpError | null>(null);
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [homeFilter, setHomeFilter] = useState('');
@@ -192,7 +193,7 @@ function App({ signOut }: { signOut?: () => void }) {
             setNotice('');
             if (!(cause instanceof HttpError && cause.status === 409)) {
               setError(explain(cause));
-              setRequestId(cause instanceof HttpError ? cause.requestId : null);
+              setFailureRequest(cause instanceof HttpError ? cause : null);
             }
           } finally {
             await reload().catch(() => undefined);
@@ -204,7 +205,7 @@ function App({ signOut }: { signOut?: () => void }) {
         if (cause instanceof HttpError && cause.status === 409) { timer = window.setTimeout(check, 1500); return; }
         setPollStopped(true);
         setError(explainXiaomiQr(cause));
-        setRequestId(cause instanceof HttpError ? cause.requestId : null);
+        setFailureRequest(cause instanceof HttpError ? cause : null);
         await reload().catch(() => undefined);
       }
     }
@@ -214,9 +215,9 @@ function App({ signOut }: { signOut?: () => void }) {
 
   async function act(key: string, work: () => Promise<unknown>, success: string, describeError = explain) {
     if (pending) return;
-    setPending(key); setError(''); setRequestId(null); setNotice('');
+    setPending(key); setError(''); setFailureRequest(null); setNotice('');
     try { await work(); await reload(); setNotice(success); }
-    catch (cause) { setError(describeError(cause)); setRequestId(cause instanceof HttpError ? cause.requestId : null); await reload().catch(() => undefined); }
+    catch (cause) { setError(describeError(cause)); setFailureRequest(cause instanceof HttpError ? cause : null); await reload().catch(() => undefined); }
     finally { setPending(null); }
   }
 
@@ -249,7 +250,7 @@ function App({ signOut }: { signOut?: () => void }) {
     const channel = current.primary;
     setPendingPower(device.id);
     setError('');
-    setRequestId(null);
+    setFailureRequest(null);
     setNotice('');
     try {
       const result = await confirmPower({
@@ -265,7 +266,7 @@ function App({ signOut }: { signOut?: () => void }) {
     } catch (cause) {
       updatePower({ ...current, on: null });
       setError(controlError(cause));
-      setRequestId(cause instanceof HttpError ? cause.requestId : null);
+      setFailureRequest(cause instanceof HttpError ? cause : null);
     } finally {
       setPendingPower(null);
     }
@@ -319,7 +320,10 @@ function App({ signOut }: { signOut?: () => void }) {
     </li>;
   }
   const accountTone = account === 'authorized' ? 'positive' : 'neutral';
-  const accountLabel = !management ? '读取中' : ({ disconnected: '未连接', authorizing: '等待授权', authorized: '已连接' } as const)[account ?? 'disconnected'];
+  const accountSummary = authorizationStatus(account);
+  const inventorySummary = inventoryStatus(inventory);
+  const homeKitSummary = bridgeStatus(management?.hap);
+  const accountLabel = accountSummary.value;
   const qrVisible = account === 'authorizing' && !pollStopped;
   const progress = setupProgress(account, inventory, selection, management);
   const beginQr = () => void act('qr', async () => {
@@ -373,14 +377,17 @@ function App({ signOut }: { signOut?: () => void }) {
     <main className="workspace">
       <header className="topbar"><span>HomeFerry <span aria-hidden="true"> / </span> {pages.find(item => item.id === page)?.text}</span><div className="topbar-actions"><Badge tone={management ? 'positive' : 'neutral'}>{management ? '服务在线' : '连接中'}</Badge>{signOut && <button type="button" className="button secondary small" onClick={signOut}>退出登录</button>}</div></header>
       <div className="content mx-auto w-full">
-        {error && <div className="banner warning" role="alert"><strong>操作失败</strong><span>{error}</span>{requestId && <code>诊断编号：{requestId}</code>}<button className="icon-button" aria-label="关闭错误提示" onClick={() => setError('')}><Icon name="close" size={18} /></button></div>}
+        {error && <div className="banner warning" role="alert"><strong>操作失败</strong><span>{error}</span>{failureRequest?.requestId && <>
+          <code>诊断编号：{failureRequest.requestId}</code>
+          <DiagnosticCopy key={failureRequest.requestId} text={diagnosticSummary(failureRequest, management?.version)} />
+        </>}<button className="icon-button" aria-label="关闭错误提示" onClick={() => setError('')}><Icon name="close" size={18} /></button></div>}
         {notice && <div className="banner" role="status"><span>{notice}</span><button className="icon-button" aria-label="关闭通知" onClick={() => setNotice('')}><Icon name="close" size={18} /></button></div>}
         {page === 'overview' && <>
           <section className="hero"><div><div className="eyebrow">HOMEFERRY CONTROL DECK</div><h1>智能家居桥接</h1><p>连接米家与 Apple 家庭，在本机管理设备和桥接范围。</p><a href={account === 'authorized' ? '#devices' : '#connection'} className="button primary">{account === 'authorized' ? '查看设备' : '查看连接设置'}<Icon name="arrow" size={17} /></a></div><div className="hero-motif" aria-hidden="true"><Icon name="ferry" size={102} /></div></section>
           <div className="summary-grid grid gap-4 md:grid-cols-3">
-            <Summary icon="user" title="米家账号" value={accountLabel} note="浏览器授权与刷新" />
-            <Summary icon="device" title="设备清单" value={snapshot ? `${snapshot.devices.length} 台` : '暂无清单'} note={snapshot ? `${snapshot.homes.length} 个家庭 · ${selection?.selected.length ?? 0} 台已选择` : '授权后刷新清单'} />
-            <Summary icon="home" title="HomeKit 桥接" value={management?.hap ? `${management.hap.accessories} 个配件` : '未启用'} note={management?.hap ? (management.hap.paired ? '已配对' : '等待配对') : '需启用 HAP 监听器'} />
+            <Summary icon="user" title="米家账号" {...accountSummary} href="#connection" action="查看授权" />
+            <Summary icon="device" title="设备清单" {...inventorySummary} href="#devices" action="查看设备" />
+            <Summary icon="home" title="HomeKit 桥接" {...homeKitSummary} href="#connection" action="查看桥接" />
           </div>
           <section className="panel setup-guide" aria-label="首次桥接"><h2>首次桥接</h2>{renderSetup()}</section>
         </>}
@@ -438,8 +445,24 @@ function App({ signOut }: { signOut?: () => void }) {
   </div>;
 }
 
-function Summary({ icon, title, value, note }: { icon: IconName; title: string; value: string; note: string }) {
-  return <section className="panel summary"><span className="tile"><Icon name={icon} /></span><div><h2>{title}</h2><strong>{value}</strong><p>{note}</p></div></section>;
+function DiagnosticCopy({ text }: { text: string }) {
+  const [selectable, setSelectable] = useState(false);
+  const [copied, setCopied] = useState(false);
+  if (!text) return null;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch { setSelectable(true); }
+  }
+  return <>
+    <button type="button" className="button secondary small" onClick={() => void copy()}>{copied ? '诊断已复制' : '复制脱敏诊断'}</button>
+    {selectable && <textarea className="diagnostic-excerpt" aria-label="脱敏诊断，选中后复制" rows={6} readOnly value={text} onFocus={event => event.currentTarget.select()} />}
+  </>;
+}
+
+function Summary({ icon, title, value, note, href, action }: { icon: IconName; title: string; value: string; note: string; href: string; action: string }) {
+  return <section className="panel summary"><span className="tile"><Icon name={icon} /></span><div><h2>{title}</h2><strong>{value}</strong><p>{note}</p><a className="summary-action" href={href}>{action}</a></div></section>;
 }
 
 function Empty({ icon, title, text, action }: { icon: IconName; title: string; text: string; action?: ReactNode }) {

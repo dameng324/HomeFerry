@@ -138,7 +138,8 @@ export type ControlValue = { field: 'power'; value: boolean }
   | { field: 'mode' | 'brightness' | 'color_temperature' | 'target_temperature' | 'fan'; value: number };
 
 export class HttpError extends Error {
-  constructor(readonly status: number, readonly requestId: string | null) { super(`HTTP ${status}`); }
+  constructor(readonly status: number, readonly requestId: string | null,
+    readonly operation: string | null = null, readonly failureTime: string | null = null) { super(`HTTP ${status}`); }
 }
 
 async function request(path: string, init?: RequestInit) {
@@ -149,7 +150,8 @@ async function request(path: string, init?: RequestInit) {
   if (response.status === 401 && response.headers.get('WWW-Authenticate')?.startsWith('Bearer ')) {
     expireLogin(token);
   }
-  if (!response.ok) throw new HttpError(response.status, response.headers.get('X-HomeFerry-Request-Id'));
+  if (!response.ok) throw new HttpError(response.status, response.headers.get('X-HomeFerry-Request-Id'),
+    response.headers.get('X-HomeFerry-Operation'), response.headers.get('X-HomeFerry-Failure-Time'));
   return response;
 }
 
@@ -199,6 +201,7 @@ export function explainXiaomiQr(error: unknown): string {
     if (error.status === 401) return '小米账号服务拒绝了本次扫码授权。请在手机端查看登录或安全提示，再重新获取二维码。';
     if (error.status === 403) return '扫码授权需要确认访问权限。请检查小米 App 是否要求完成账号安全验证。';
     if (error.status === 429) return '小米暂时限制了扫码请求，请稍后再生成二维码。';
+    if (error.status === 410) return '此二维码已过期或当前浏览器无法使用，请重新获取二维码。';
   }
   return explain(error);
 }

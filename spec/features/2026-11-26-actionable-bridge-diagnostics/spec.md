@@ -1,10 +1,10 @@
 # Actionable bridge status and diagnostics
 
-**Status** Draft
+**Status** Implemented
 
 **Drafted** 2026-11-26
 
-**Approval** Pending review.
+**Approval** On 2026-11-26, the operator approved this scope. The initial dashboard uses the current process's observations and shows a pending catalog read as soon as a newer revision is published.
 
 ## Problem and scope
 
@@ -19,8 +19,7 @@ A dashboard error can require a log lookup before the operator knows whether to 
 
 ## Open decisions
 
-- Select which recent status transitions to retain across restart and how long to retain them.
-- Define when an unread catalog revision should prompt the operator to investigate.
+The first version uses in-process observations and identifies a pending catalog read whenever its revision differs from the observed read.
 
 ## Acceptance criteria
 
@@ -30,4 +29,4 @@ A dashboard error can require a log lookup before the operator knows whether to 
 
 ## Verification
 
-Pending implementation. Use synthetic fixtures for provider failures and independent controller tests for catalog reads.
+The 14 frontend tests, production frontend build and targeted diagnostics middleware test passed. Fixtures cover authorization, stale and failed inventories, unread bridge revisions and allowlisted clipboard content. The [current diagnostics contract](../../current/diagnostics.md#dashboard-summary) describes the shipped behavior. A physical NAS and iPhone walkthrough remains pending.

@@ -2,7 +2,7 @@ use std::{
     error::Error,
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
@@ -80,6 +80,17 @@ pub(crate) async fn management(request: Request, next: Next) -> Response {
     async move {
         let mut response = next.run(request).await;
         let status = response.status().as_u16();
+        if status >= 400 {
+            let headers = response.headers_mut();
+            headers.insert("x-homeferry-operation", HeaderValue::from_static(operation));
+            let timestamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            if let Ok(value) = HeaderValue::from_str(&timestamp.to_string()) {
+                headers.insert("x-homeferry-failure-time", value);
+            }
+        }
         let duration_ms = start.elapsed().as_millis() as u64;
         if status >= 400 {
             tracing::warn!(status, duration_ms, "management request failed");
@@ -168,6 +179,14 @@ mod tests {
         let id = response.headers()[REQUEST_HEADER].to_str().unwrap();
         assert!(!id.contains("fixture"));
         assert_eq!(id.split('-').count(), 2);
+        assert_eq!(response.headers()["x-homeferry-operation"], "xiaomi_status");
+        assert!(
+            response.headers()["x-homeferry-failure-time"]
+                .to_str()
+                .unwrap()
+                .parse::<u64>()
+                .is_ok()
+        );
         let hidden = app
             .oneshot(
                 Request::get("/not-allowed-fixture")
