@@ -22,3 +22,5 @@ The dashboard keeps quick light power on both cards. The motor uses its declared
 ## Verification
 
 The signed-session fixture verifies both light addresses, the two endpoint commands, write-only pause, the rejected intermediate target and the HomeKit position estimate after a dashboard command. It also verifies that the bath heater has one published light service and that its heating service cannot be written through the dashboard. Both public instance responses were preserved byte for byte. All 47 Rust tests, seven web tests, strict Clippy, formatting and the Windows release build passed.
+
+Both devices were selected and published on the Windows acceptance bridge. The paired controller read configuration revision 43. Live dashboard reads confirmed both lighting states and the airer's lift action availability. Physical movement and lighting writes were exercised only in the synthetic provider fixture.
