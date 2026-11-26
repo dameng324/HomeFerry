@@ -22,4 +22,4 @@ Miot Auto at `8ac4df7005aefb6a92ae5f66f53fa56e2e548c16` uses the password-based 
 
 ## Verification
 
-Formatting, strict Clippy, 55 Rust tests, 10 frontend tests and production builds passed. The delayed approval fixture used one upstream connection across dashboard requests and preserved browser ownership. The same fixture checked that a rejected upstream request did not relay its body. The `fnos` engine built the preview and an isolated container reported `0.1.5-preview.1` from its status endpoint and logs. Real account approval on the NAS is pending operator verification.
+Formatting, strict Clippy, 55 Rust tests, 10 frontend tests and production builds passed. The delayed approval fixture used one upstream connection across dashboard requests and preserved browser ownership. The same fixture checked that a rejected upstream request did not relay its body. The `fnos` engine built the preview and an isolated container reported `0.1.5-preview.1` from its status endpoint and logs. The NAS operator accepted the preview after retesting the QR sign-in flow.
