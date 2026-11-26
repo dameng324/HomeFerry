@@ -4,15 +4,29 @@ HomeFerry implements an opt-in HAP IP accessory server for [selected Xiaomi devi
 
 ## Enable
 
-Set `HOMEFERRY_HAP_ADDRESS` to a private or link-local IPv4 address assigned to the host on a trusted LAN. The live bridge listens on TCP `51826` and advertises on the selected interface. Use the environment variable in the [Compose file](../../compose.yml) or set it before starting the native executable. The app generates a setup code using OS randomness and saves it in the private HAP database. Supply `HOMEFERRY_HAP_SETUP_CODE` or `HOMEFERRY_HAP_SETUP_CODE_FILE` when you need to use an existing code. A valid explicit code takes precedence over the generated code.
+Set `HOMEFERRY_HAP_ADDRESS` to a private or link-local IPv4 address assigned to the host on a trusted LAN. The live bridge listens on TCP `51826` by default and advertises on the selected interface. Set `HOMEFERRY_HAP_PORT` to use a different TCP port. Use the environment variable in the [Compose file](../../compose.yml) or set it before starting the native executable. The app generates a setup code using OS randomness and saves it in the private HAP database. Supply `HOMEFERRY_HAP_SETUP_CODE` or `HOMEFERRY_HAP_SETUP_CODE_FILE` when you need to use an existing code. A valid explicit code takes precedence over the generated code.
 
 For initial pairing, open the HomeFerry dashboard and use **Connections → Apple Home Bridge → Show pairing QR code**. Scan the code through **Add Accessory** in iPhone Home on the same LAN. The bridge must be unpaired and advertising. The QR setup ID derives from the persisted bridge identifier and matches the mDNS `sh` record. Manual code entry is also available with a known setup code.
 
 ## Advanced settings
 
-Set `HOMEFERRY_HAP_CONFIG` to a JSON settings file instead of setting `HOMEFERRY_HAP_ADDRESS`. Provide a strong private setup code via exactly one of `HOMEFERRY_HAP_SETUP_CODE` and `HOMEFERRY_HAP_SETUP_CODE_FILE`. The code can be eight digits or `XXX-XX-XXX`. HomeFerry rejects prohibited PINs. Keep explicit codes in a local secret mechanism. With neither setting source, the HAP listener is disabled. An empty JSON object enables synthetic loopback HAP on TCP `51826`. Set `live: true` to expose selected Xiaomi devices.
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HOMEFERRY_HAP_ADVERTISE` | `true` | Advertise the bridge over mDNS. Set `false` to permit a loopback address for testing. |
+| `HOMEFERRY_HAP_LIVE` | `true` | Expose selected Xiaomi devices. Set `false` for synthetic switch testing. |
+| `HOMEFERRY_HAP_SWITCH_NAME` | `HomeFerry switch` | First synthetic switch name, at most 64 bytes without control characters. |
+| `HOMEFERRY_HAP_SECOND_SWITCH` | `false` | Include a second synthetic switch. |
+| `HOMEFERRY_HAP_SPEC_URL` | Built-in MIoT spec endpoint | Override the live bridge's spec endpoint with an absolute HTTPS URL without credentials, query or fragment. |
+| `HOMEFERRY_HAP_SETUP_CODE` | Generated | Override the pairing code with eight digits or `XXX-XX-XXX`. HomeFerry rejects prohibited PINs. |
+| `HOMEFERRY_HAP_SETUP_CODE_FILE` | Unset | Compatibility option for an explicit pairing code supplied through a local secret file. Use one explicit code source at a time. |
 
-For mDNS, select an IPv4 address actually assigned to the host on a trusted LAN. For example, replace the address below with the address on the test network:
+Set Boolean environment values to `"true"` or `"false"` in Compose. HomeFerry requires `HOMEFERRY_HAP_ADDRESS` for environment-based HAP settings. It skips the HAP listener when neither address nor legacy config is set.
+
+### Legacy JSON configuration
+
+Existing deployments can continue to set `HOMEFERRY_HAP_CONFIG`, which is mutually exclusive with the HAP environment settings except for the code sources. Provide exactly one explicit code source with JSON. An empty JSON object enables synthetic loopback HAP on TCP `51826`. Set `live: true` to expose selected Xiaomi devices.
+
+The example below selects a LAN address and enables mDNS.
 
 ```json
 {

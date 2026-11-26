@@ -41,13 +41,13 @@ const TOPOLOGY_GRACE: Duration = Duration::from_millis(500);
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Settings {
-    address: Ipv4Addr,
-    port: u16,
-    advertise: bool,
-    switch_name: String,
-    second_switch: bool,
-    live: bool,
-    spec_url: Option<url::Url>,
+    pub(crate) address: Ipv4Addr,
+    pub(crate) port: u16,
+    pub(crate) advertise: bool,
+    pub(crate) switch_name: String,
+    pub(crate) second_switch: bool,
+    pub(crate) live: bool,
+    pub(crate) spec_url: Option<url::Url>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -59,17 +59,6 @@ impl Default for Settings {
             second_switch: false,
             live: false,
             spec_url: None,
-        }
-    }
-}
-
-impl Settings {
-    pub(crate) fn lan(address: Ipv4Addr) -> Self {
-        Self {
-            address,
-            advertise: true,
-            live: true,
-            ..Default::default()
         }
     }
 }
@@ -206,24 +195,27 @@ pub(crate) async fn start(
         || (!settings.address.is_loopback()
             && !settings.address.is_private()
             && !settings.address.is_link_local())
-        || settings.switch_name.trim().is_empty()
+    {
+        return Err(io::Error::other(
+            "Invalid HomeKit HAP address. Use a private or link-local IPv4 address, or disable advertisement for a loopback address.",
+        ));
+    }
+    if settings.switch_name.trim().is_empty()
         || settings.switch_name.len() > 64
         || settings.switch_name.chars().any(char::is_control)
     {
         return Err(io::Error::other(
-            "invalid HAP settings; use a specific loopback or private LAN IPv4 address",
+            "HOMEFERRY_HAP_SWITCH_NAME (switch_name in JSON) must contain 1 to 64 bytes of text without control characters.",
         ));
     }
     let code = setup_code
         .map(|code| {
-            canonical_code(code).ok_or_else(|| io::Error::other("invalid HomeKit setup code"))
+            canonical_code(code).ok_or_else(|| io::Error::other("Invalid HomeKit setup code. Set HOMEFERRY_HAP_SETUP_CODE or HOMEFERRY_HAP_SETUP_CODE_FILE to eight digits (optionally formatted XXX-XX-XXX). Repeated or common sequential PINs are prohibited."))
         })
         .transpose()?;
-    let listener = TcpListener::bind((settings.address, settings.port))
-        .await
-        .map_err(|error| {
-            io::Error::new(error.kind(), format!("cannot bind HAP listener: {error}"))
-        })?;
+    let listener = crate::Listener::HomeKit
+        .bind(SocketAddrV4::new(settings.address, settings.port))
+        .await?;
     let std::net::SocketAddr::V4(address) = listener.local_addr()? else {
         return Err(io::Error::other("expected IPv4 HAP address"));
     };
@@ -243,7 +235,9 @@ pub(crate) async fn start(
             || spec_url.fragment().is_some()
             || spec_url.host().is_none()
         {
-            return Err(io::Error::other("invalid Spec URL"));
+            return Err(io::Error::other(
+                "HOMEFERRY_HAP_SPEC_URL (spec_url in JSON) must be an absolute HTTPS URL without credentials, query parameters or a fragment.",
+            ));
         }
         devices.set_bridge_spec_endpoint(spec_url);
         Some(devices)
@@ -268,7 +262,9 @@ pub(crate) async fn start(
         None
     };
     let mdns = if settings.advertise {
-        Some(Advertisement::new(address, &store)?)
+        Some(Advertisement::new(address, &store).map_err(|error| {
+            io::Error::new(error.kind(), format!("Cannot start HomeKit mDNS advertisement for {address} on UDP 5353 ({error}). Check that the selected LAN interface is up and permits multicast."))
+        })?)
     } else {
         None
     };
@@ -371,7 +367,7 @@ async fn listen(
                 if state != announced && let Some(mdns) = &mdns {
                     match mdns.publish(&bridge.store, paired) {
                         Ok(()) => announced = state,
-                        Err(_) => tracing::warn!("HAP mDNS update failed"),
+                        Err(error) => tracing::warn!(address = %mdns.address, %error, "Could not update HomeKit mDNS advertisement"),
                     }
                 }
             }

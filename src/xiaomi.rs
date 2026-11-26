@@ -149,7 +149,9 @@ fn assemble(
 }
 
 fn storage_error(_: impl Sized) -> io::Error {
-    io::Error::other("cannot read saved Xiaomi credentials")
+    io::Error::other(
+        "Cannot read saved Xiaomi credentials from xiaomi-session.redb in HOMEFERRY_STATE_DIR. Check database integrity and permissions.",
+    )
 }
 
 async fn protect(

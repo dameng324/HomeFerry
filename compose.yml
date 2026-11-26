@@ -3,8 +3,37 @@ services:
     image: ghcr.io/dameng324/homeferry:latest
     network_mode: host
     environment:
-      # Replace with the Linux host's private LAN IPv4 address.
+      # Enables HomeKit. The app default is unset (disabled). Replace this example with
+      # the Linux host's private LAN IPv4 address from `ip -4 addr`.
       HOMEFERRY_HAP_ADDRESS: "192.168.1.50"
+
+      # HomeKit TCP port. Use 0 for an ephemeral port in tests.
+      # HOMEFERRY_HAP_PORT: "51826"
+      # Management HTTP port on 127.0.0.1.
+      # HOMEFERRY_PORT: "8080"
+      # Private state directory in the image. Keep the volume target in sync.
+      # HOMEFERRY_STATE_DIR: /state
+      # Application log filter. Use homeferry=debug for extra diagnostics.
+      # RUST_LOG: info
+
+      # Advertise HomeKit over mDNS. Set false to allow a loopback HAP address for tests.
+      # HOMEFERRY_HAP_ADVERTISE: "true"
+      # Expose Xiaomi devices. Set false for synthetic switch testing.
+      # HOMEFERRY_HAP_LIVE: "true"
+      # Name of the first synthetic switch.
+      # HOMEFERRY_HAP_SWITCH_NAME: "HomeFerry switch"
+      # Include a second synthetic switch.
+      # HOMEFERRY_HAP_SECOND_SWITCH: "false"
+      # MIoT specification endpoint used by the live bridge.
+      # HOMEFERRY_HAP_SPEC_URL: "https://miot-spec.org/miot-spec-v2/instance"
+
+      # Unset by default. HomeFerry generates and keeps a private pairing code.
+      # Set only one of these overrides to reuse an existing code. Keep it private.
+      # HOMEFERRY_HAP_SETUP_CODE: "<private eight-digit code>"
+      # HOMEFERRY_HAP_SETUP_CODE_FILE: /run/secrets/homekit_code
+      # Legacy JSON path, unset by default. When using it, omit the HAP address and
+      # other HAP settings above. An explicit setup code source is required.
+      # HOMEFERRY_HAP_CONFIG: /config/hap.json
     volumes:
       - homeferry-state:/state
     read_only: true

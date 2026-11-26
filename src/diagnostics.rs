@@ -26,15 +26,20 @@ const REQUEST_HEADER: HeaderName = HeaderName::from_static("x-homeferry-request-
 static SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) fn init(state: &Path) -> Result<WorkerGuard, Box<dyn Error + Send + Sync>> {
-    private::directory(state)?;
+    private::directory(state).map_err(|error| {
+        format!("Cannot initialize HOMEFERRY_STATE_DIR ({error}). Check that the path and its parent exist as needed and the service can write to this private directory.")
+    })?;
     let directory = state.join("logs");
-    private::directory(&directory)?;
+    private::directory(&directory).map_err(|error| {
+        format!("Cannot initialize logs under HOMEFERRY_STATE_DIR ({error}). Check ownership and permissions on the logs directory.")
+    })?;
     let rolling = Builder::new()
         .rotation(Rotation::DAILY)
         .filename_prefix("homeferry")
         .filename_suffix("log")
         .max_log_files(7)
-        .build(directory)?;
+        .build(directory)
+        .map_err(|_| "Cannot open the rolling log under HOMEFERRY_STATE_DIR/logs. Check write permissions and available disk space.")?;
     let (writer, guard) = NonBlockingBuilder::default()
         .buffered_lines_limit(2048)
         .lossy(true)

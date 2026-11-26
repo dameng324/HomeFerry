@@ -376,7 +376,9 @@ pub(super) fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_graphic())
 }
 fn storage_error(_: impl Sized) -> io::Error {
-    io::Error::other("invalid or inaccessible HAP state")
+    io::Error::other(
+        "Cannot read or write hap.redb in HOMEFERRY_STATE_DIR. Check database integrity, ownership and available disk space.",
+    )
 }
 fn admin(state: &DiskState, id: &str, key: &[u8; 32]) -> Result<(), StoreError> {
     if state

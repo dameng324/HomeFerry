@@ -40,7 +40,7 @@ Open `http://127.0.0.1:8080/`, choose **Connections**, and scan the Xiaomi QR co
 
 ### Linux with Docker Compose
 
-Download [`compose.yml`](compose.yml) to a Linux AMD64 host. Set `HOMEFERRY_HAP_ADDRESS` in that file to the host's private LAN IPv4 address. Docker creates a persistent volume for HomeFerry's private state. HomeFerry generates a pairing code and keeps it across updates.
+Download [`compose.yml`](compose.yml) to a Linux AMD64 host. Run `ip -4 addr` on the Docker host and set `HOMEFERRY_HAP_ADDRESS` to the private IPv4 address on the LAN interface used by Apple Home. Set `HOMEFERRY_HAP_PORT` if you need a different HomeKit TCP port (default `51826`). The loopback dashboard uses `HOMEFERRY_PORT` (default `8080`). Docker creates a persistent volume for private state, including the generated pairing code. [Environment settings](specs/current/deployment.md#environment-settings)
 
 The GHCR image requires package access. If Docker is not signed in, run `docker login ghcr.io` with your GitHub username and a classic personal access token with `read:packages` as the password.
 

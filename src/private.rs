@@ -43,19 +43,36 @@ pub(crate) fn database(directory_path: &Path, filename: &str) -> io::Result<redb
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
+    let access_error = |error: io::Error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "Cannot access {filename} in HOMEFERRY_STATE_DIR ({error}). Check ownership, permissions and disk space."
+            ),
+        )
+    };
     match options.open(&path) {
         Ok(file) => drop(file),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-        Err(error) => return Err(error),
+        Err(error) => return Err(access_error(error)),
     }
-    let metadata = fs::symlink_metadata(&path)?;
+    let metadata = fs::symlink_metadata(&path).map_err(access_error)?;
     if !metadata.is_file() || metadata.file_type().is_symlink() || !private_permissions(&metadata) {
-        return Err(io::Error::other(
-            "state database must be private and not a symlink",
-        ));
+        return Err(io::Error::other(format!(
+            "{filename} in HOMEFERRY_STATE_DIR must be a private regular file, without symbolic links."
+        )));
     }
-    redb::Database::create(&path)
-        .map_err(|_| io::Error::other("cannot open private state database"))
+    redb::Database::create(&path).map_err(|error| {
+        let hint = match error {
+            redb::DatabaseError::DatabaseAlreadyOpen => {
+                "Stop the other HomeFerry process using this state directory."
+            }
+            _ => "Check permissions, disk space and database integrity.",
+        };
+        io::Error::other(format!(
+            "Cannot open {filename} in HOMEFERRY_STATE_DIR. {hint}"
+        ))
+    })
 }
 
 #[cfg(unix)]
