@@ -1,6 +1,6 @@
 # 0044 Single-file Docker Compose setup
 
-**Status** In Progress
+**Status** Completed
 
 Ship a standalone `compose.yml` for the prebuilt GHCR image. For a fresh Linux deployment, the operator sets the host LAN IPv4 address in Compose and signs in through the existing dashboard. Docker provisions private persistent state. HomeFerry generates a valid private HomeKit setup code on first use and reuses it across restarts. No auxiliary configuration files or host UID/GID setup are required.
 
@@ -19,3 +19,5 @@ Ship a standalone `compose.yml` for the prebuilt GHCR image. For a fresh Linux d
 ## Verification
 
 Windows formatting, strict Clippy, 52 Rust tests, nine web tests and both production builds passed. Actionlint and Docker Compose configuration validation passed. The Linux AMD64 image passed the Compose smoke test with a fresh private volume, live HAP, loopback management, and an identical pairing QR after container recreation. The software-controller regression test preserved an established pairing when switching from an explicit code to an automatically generated code.
+
+The [v0.1.2 release workflow](https://github.com/dameng324/HomeFerry/actions/runs/45810464688) repeated the Compose smoke test on Linux and pulled the published image. The `v0.1.2` and `latest` tags resolved to `sha256:f8ca2a225faba262f4ba57223ed0fb39e4d4ffc0ec52aef4307ff0ccd3db04da`. The [GitHub release](https://github.com/dameng324/HomeFerry/releases/tag/v0.1.2) includes `compose.yml`.
