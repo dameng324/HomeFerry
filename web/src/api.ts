@@ -49,21 +49,34 @@ export interface Selection {
   limit: number;
 }
 
-export interface SwitchPower {
+export type ControlKind = 'switches' | 'lights';
+
+export interface DevicePower {
   id: string;
   primary: number | null;
   channels: number;
   on: boolean | null;
 }
 
-export interface SwitchChannel {
+export interface LightLevel {
+  value: number | null;
+  min: number;
+  max: number;
+  step: number;
+  writable: boolean;
+}
+
+export interface DeviceChannel {
   siid: number;
   label: string | null;
   on: boolean | null;
   mode: { writable: boolean; choices: { value: number; name: string }[]; value: number | null } | null;
+  brightness?: LightLevel;
+  color_temperature?: LightLevel;
 }
 
-export type SwitchValue = { field: 'power'; value: boolean } | { field: 'mode'; value: number };
+export type ControlValue = { field: 'power'; value: boolean }
+  | { field: 'mode' | 'brightness' | 'color_temperature'; value: number };
 
 export class HttpError extends Error {
   constructor(readonly status: number, readonly requestId: string | null) { super(`HTTP ${status}`); }
@@ -91,12 +104,12 @@ export const api = {
   account: (): Promise<{ status: AccountStatus }> => request('/api/miot/auth/status').then(r => r.json()),
   inventory: (): Promise<Inventory> => request('/api/miot/inventory').then(r => r.json()),
   selection: (): Promise<Selection> => request('/api/miot/inventory/selection').then(r => r.json()),
-  switchPower: (ids: string[], signal?: AbortSignal): Promise<SwitchPower[]> =>
-    postJson('/api/miot/switches/power', { ids }, signal).then(r => r.json()),
-  switchState: (id: string, signal?: AbortSignal): Promise<{ channels: SwitchChannel[] }> =>
-    postJson('/api/miot/switches/state', { id }, signal).then(r => r.json()),
-  writeSwitch: (id: string, siid: number, command: SwitchValue) =>
-    postJson('/api/miot/switches/write', { id, siid, ...command }),
+  devicePower: (ids: string[], signal?: AbortSignal): Promise<DevicePower[]> =>
+    postJson('/api/miot/controls/power', { ids }, signal).then(r => r.json()),
+  deviceState: (kind: ControlKind, id: string, signal?: AbortSignal): Promise<{ channels: DeviceChannel[] }> =>
+    postJson(`/api/miot/${kind}/state`, { id }, signal).then(r => r.json()),
+  writeDevice: (kind: ControlKind, id: string, siid: number, command: ControlValue) =>
+    postJson(`/api/miot/${kind}/write`, { id, siid, ...command }),
   refreshInventory: () => request('/api/miot/inventory/refresh', { method: 'POST' }),
   beginQr: (region: Region) => request('/api/miot/auth/qr/start', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ region }),

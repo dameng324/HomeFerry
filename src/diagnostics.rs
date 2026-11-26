@@ -81,7 +81,7 @@ pub(crate) async fn management(request: Request, next: Next) -> Response {
         } else if mutation
             && !matches!(
                 operation,
-                "xiaomi_qr_poll" | "switch_power" | "switch_state"
+                "xiaomi_qr_poll" | "switch_power" | "switch_state" | "device_power" | "light_state"
             )
         {
             tracing::info!(status, duration_ms, "management request finished");
@@ -114,6 +114,9 @@ fn operation(method: &Method, path: &str) -> Option<&'static str> {
         (&Method::GET, "/api/miot/inventory" | "/api/miot/inventory/selection") => {
             Some("inventory_status")
         }
+        (&Method::POST, "/api/miot/controls/power") => Some("device_power"),
+        (&Method::POST, "/api/miot/lights/state") => Some("light_state"),
+        (&Method::POST, "/api/miot/lights/write") => Some("light_write"),
         (&Method::POST, "/api/miot/switches/power") => Some("switch_power"),
         (&Method::POST, "/api/miot/switches/state") => Some("switch_state"),
         (&Method::POST, "/api/miot/switches/write") => Some("switch_write"),

@@ -3,11 +3,13 @@ use serde_json::Value;
 use url::Url;
 
 mod controls;
+mod device_controls;
 mod light;
-mod switches;
 pub(crate) use controls::ControlGroup;
+pub(crate) use device_controls::{
+    ControlChannel, ControlKind, ControlMode, LevelProperty, control_channels,
+};
 pub(crate) use light::LightLevel;
-pub(crate) use switches::{SwitchChannel, SwitchMode, is_switch, switch_channels};
 
 pub(crate) const MAX_SELECTION: usize = 24;
 pub(crate) const SPEC_URL: &str = "https://miot-spec.org/miot-spec-v2/instance";

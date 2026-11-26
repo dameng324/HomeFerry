@@ -18,11 +18,13 @@ The Windows acceptance instance completed Xiaomi QR sign-in, loaded device inven
 
 The Devices page groups the snapshot by Xiaomi home and room. Each room has a grid of device cards with online status and a bridge selection action. Selected cards show whether the live bridge has published the device. A device appears in each of its rooms, with one selection shared by its rows. Overall totals count each device once. Devices with only a home placement appear under **Unassigned room**. Devices with no home appear under **Directly shared** or **Unassigned home** in the all-homes view. Search by name, model or ID and combine it with the home and selected-only filters.
 
-## Switch controls
+## Device controls
 
-A supported switch card has a quick power button. Clicking the rest of the card opens the switch dialog, which lists each relay's power, channel name and mode choices when the public MIoT spec defines them. The quick button operates the first channel by service IID on a multi-relay device. Bridge selection remains an independent action. Open the dialog with the keyboard and close it with Escape or its close button.
+Supported switch and light cards have a quick power button. Clicking the rest of the card opens the device dialog. The quick button operates the first channel by service IID on a multi-channel device. Bridge selection remains an independent action. Open the dialog with the keyboard and close it with Escape or its close button.
 
-The dashboard refreshes power for up to 24 visible switch cards in one request. An unavailable power value disables the toggle until a current value is read. The dialog can refresh all of its channel values. Switch control uses the active Xiaomi account and inventory and works with the bridge disabled or with a device outside its selection.
+Switch dialogs show relay power, channel names and declared modes. Light dialogs show power and any supported brightness, color temperature and mode. Brightness uses percent and color temperature uses Kelvin. A slider changes the draft value, and **Apply** sends one write. Read-only levels appear as readouts.
+
+The dashboard refreshes power for up to 24 visible switch and light cards in one request. An unavailable power value disables the toggle until a current value is read. The dialog can refresh all of its channel values. Device control uses the active Xiaomi account and inventory and works with the bridge disabled or with a device outside its selection.
 
 ## HTTP contract
 
@@ -30,7 +32,8 @@ The dashboard refreshes power for up to 24 visible switch cards in one request. 
 - `POST /api/management/hap/setup-qr` returns a no-store `image/png` for the unpaired advertised bridge. The exact local Host and Origin are required. The Connections page displays the image on request and hides it when pairing completes.
 - `POST /api/management/hap/refresh` increments the configuration revision for an advertised bridge. `POST /api/management/hap/reset-pairings` with `{ "confirm": true }` clears controller pairings and restores the setup QR when advertising is on. Both require the local Host and Origin.
 - `GET /api/miot/inventory/selection` reports whether selection is available, selected IDs, selectable IDs and the limit. `POST` with `{ "id": "device-id", "selected": true }` updates existing selection and returns `204`. Inventory configuration is required for both routes.
-- `POST /api/miot/switches/power` accepts `{ "ids": ["device-id"] }` and returns the primary channel, channel count and power per supported switch. `POST /api/miot/switches/state` accepts `{ "id": "device-id" }` and returns `{ "channels": [...] }`. Per-channel power and mode values can be `null` when unavailable.
-- `POST /api/miot/switches/write` accepts `{ "id": "device-id", "siid": 2, "field": "power", "value": true }`. Use `field: "mode"` with a declared numeric mode value when writable. It returns `204` after a matching provider acknowledgement, `409` when busy, and `422` for an unsupported channel or value. Switch requests require the exact local Host and Origin.
+- `POST /api/miot/controls/power` accepts `{ "ids": ["device-id"] }` and returns the primary channel, channel count and power per supported switch or light. `POST /api/miot/switches/power` has the same contract for switches.
+- `POST /api/miot/switches/state` and `POST /api/miot/lights/state` accept `{ "id": "device-id" }` and return `{ "channels": [...] }`. Each supported light level includes `min`, `max`, `step`, `writable` and `value`. A failed or missing property read yields `null` as its value.
+- `POST /api/miot/switches/write` and `POST /api/miot/lights/write` accept `{ "id": "device-id", "siid": 2, "field": "power", "value": true }`. Use `field: "mode"` with a declared numeric mode value when writable. For lights, writable `brightness` and `color_temperature` fields accept numeric values within the spec's range and on its step. The server returns `204` after a matching provider acknowledgement, `409` when busy, and `422` for an unsupported channel or value. Device control requests require the exact local Host and Origin.
 - The dashboard starts, displays and polls a browser-bound QR challenge using `/api/miot/auth/qr/`.
 - Management routes require the local Host. Account and inventory mutations also require the exact local Origin. This UI is for the local operator.

@@ -5,7 +5,7 @@ use std::{
 };
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{DefaultBodyLimit, State},
     http::StatusCode,
     routing::post,
@@ -22,13 +22,13 @@ use url::Url;
 use super::{Inner, access, complete, devices::relay_route, permit, rotate};
 use crate::{
     inventory::{Error, Snapshot},
-    miot::{self, Property, Role, SwitchChannel},
+    miot::{self, ControlChannel, ControlKind, LevelProperty, Property, Role},
 };
 
 const MAX_CARDS: usize = 24;
 const MAX_CHANNELS: usize = 24;
 const MAX_CATALOG: usize = 128;
-type Channels = Arc<[SwitchChannel]>;
+type Channels = Arc<[ControlChannel]>;
 type CatalogEntry = (Instant, Result<Channels, StatusCode>);
 
 pub(super) struct Catalog {
@@ -52,7 +52,7 @@ impl Catalog {
         }
         let resolved = timeout(
             Duration::from_secs(3),
-            miot::switch_channels(client, &self.endpoint, urn),
+            miot::control_channels(client, &self.endpoint, urn),
         )
         .await
         .map_err(|_| StatusCode::GATEWAY_TIMEOUT)
@@ -82,11 +82,25 @@ impl Catalog {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Scope(Option<ControlKind>);
+
 pub(super) fn router() -> Router<Arc<Inner>> {
-    Router::new()
+    let switches = Router::new()
         .route("/api/miot/switches/power", post(power))
         .route("/api/miot/switches/state", post(state))
         .route("/api/miot/switches/write", post(write))
+        .layer(Extension(Scope(Some(ControlKind::Switch))));
+    let lights = Router::new()
+        .route("/api/miot/lights/state", post(state))
+        .route("/api/miot/lights/write", post(write))
+        .layer(Extension(Scope(Some(ControlKind::Light))));
+    let cards = Router::new()
+        .route("/api/miot/controls/power", post(power))
+        .layer(Extension(Scope(None)));
+    switches
+        .merge(lights)
+        .merge(cards)
         .layer(DefaultBodyLimit::max(8 * 1024))
 }
 
@@ -102,9 +116,11 @@ struct DeviceRequest {
 
 #[derive(Deserialize)]
 #[serde(tag = "field", rename_all = "snake_case")]
-enum SwitchValue {
+enum ControlValue {
     Power { value: bool },
     Mode { value: u8 },
+    Brightness { value: u32 },
+    ColorTemperature { value: u32 },
 }
 
 #[derive(Deserialize)]
@@ -112,7 +128,7 @@ struct WriteRequest {
     id: String,
     siid: u16,
     #[serde(flatten)]
-    command: SwitchValue,
+    command: ControlValue,
 }
 
 #[derive(Serialize)]
@@ -129,12 +145,25 @@ struct ChannelView<'a> {
     label: Option<&'a str>,
     on: Option<bool>,
     mode: Option<ModeView<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    brightness: Option<LevelView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color_temperature: Option<LevelView>,
+}
+
+#[derive(Serialize)]
+struct LevelView {
+    min: u32,
+    max: u32,
+    step: u32,
+    writable: bool,
+    value: Option<u32>,
 }
 
 #[derive(Serialize)]
 struct ModeView<'a> {
     #[serde(flatten)]
-    spec: &'a miot::SwitchMode,
+    spec: &'a miot::ControlMode,
     value: Option<u8>,
 }
 
@@ -146,7 +175,7 @@ struct Target<'a> {
 }
 
 impl<'a> Target<'a> {
-    fn find(snapshot: &'a Snapshot, id: &str) -> Result<Self, StatusCode> {
+    fn find(snapshot: &'a Snapshot, id: &str, scope: Scope) -> Result<Self, StatusCode> {
         let device = snapshot
             .devices
             .iter()
@@ -155,7 +184,10 @@ impl<'a> Target<'a> {
         let urn = device
             .spec_type
             .as_deref()
-            .filter(|urn| miot::is_switch(urn))
+            .filter(|urn| {
+                ControlKind::from_urn(urn)
+                    .is_some_and(|kind| scope.0.is_none_or(|allowed| kind == allowed))
+            })
             .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
         let (provider, split) =
             relay_route(snapshot, device).ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
@@ -169,8 +201,8 @@ impl<'a> Target<'a> {
 
     fn channels<'b>(
         &self,
-        profile: &'b [SwitchChannel],
-    ) -> impl Iterator<Item = &'b SwitchChannel> {
+        profile: &'b [ControlChannel],
+    ) -> impl Iterator<Item = &'b ControlChannel> {
         let split = self.split;
         profile.iter().filter(move |channel| {
             split.is_none_or(|siid| siid == channel.siid && channel.power == 1)
@@ -203,6 +235,7 @@ async fn check_snapshot(inner: &Inner, expected: &Arc<Snapshot>) -> Result<(), S
 
 async fn power(
     State(inner): State<Arc<Inner>>,
+    Extension(scope): Extension<Scope>,
     Json(request): Json<Cards>,
 ) -> Result<Json<Vec<PowerView>>, StatusCode> {
     if request.ids.len() > MAX_CARDS {
@@ -213,7 +246,7 @@ async fn power(
     let mut seen = BTreeSet::new();
     for id in &request.ids {
         if seen.insert(id)
-            && let Ok(target) = Target::find(&snapshot, id)
+            && let Ok(target) = Target::find(&snapshot, id, scope)
         {
             targets.push(target);
         }
@@ -223,7 +256,7 @@ async fn power(
         let inner = inner.clone();
         let urn = urn.to_owned();
         tasks.spawn(async move {
-            let result = inner.switches.resolve(&inner.client, &urn).await;
+            let result = inner.controls.resolve(&inner.client, &urn).await;
             (urn, result)
         });
     }
@@ -261,11 +294,12 @@ async fn power(
 
 async fn state(
     State(inner): State<Arc<Inner>>,
+    Extension(scope): Extension<Scope>,
     Json(request): Json<DeviceRequest>,
 ) -> Result<Json<Value>, StatusCode> {
     let snapshot = snapshot(&inner).await?;
-    let target = Target::find(&snapshot, &request.id)?;
-    let profile = inner.switches.resolve(&inner.client, target.urn).await?;
+    let target = Target::find(&snapshot, &request.id, scope)?;
+    let profile = inner.controls.resolve(&inner.client, target.urn).await?;
     let channels = target.channels(&profile).collect::<Vec<_>>();
     let fields = channels
         .iter()
@@ -274,6 +308,8 @@ async fn state(
                 Some(channel.power),
                 channel.label,
                 channel.mode.as_ref().map(|mode| mode.piid),
+                channel.brightness.map(|property| property.piid),
+                channel.color_temperature.map(|property| property.piid),
             ]
             .into_iter()
             .flatten()
@@ -285,8 +321,24 @@ async fn state(
         .into_iter()
         .map(|channel| {
             let value = |piid| values.get(&target.property(channel.siid, piid));
+            let level = |property: LevelProperty| {
+                let (min, max, step) = property.level.native_range();
+                let current = value(property.piid)
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u32::try_from(value).ok())
+                    .filter(|value| (min..=max).contains(value));
+                LevelView {
+                    min,
+                    max,
+                    step,
+                    writable: property.writable,
+                    value: current,
+                }
+            };
             ChannelView {
                 siid: channel.siid,
+                brightness: channel.brightness.map(level),
+                color_temperature: channel.color_temperature.map(level),
                 on: power_value(value(channel.power)),
                 label: channel
                     .label
@@ -308,18 +360,27 @@ async fn state(
 
 async fn write(
     State(inner): State<Arc<Inner>>,
+    Extension(scope): Extension<Scope>,
     Json(request): Json<WriteRequest>,
 ) -> Result<StatusCode, StatusCode> {
     let snapshot = snapshot(&inner).await?;
-    let target = Target::find(&snapshot, &request.id)?;
-    let profile = inner.switches.resolve(&inner.client, target.urn).await?;
+    let target = Target::find(&snapshot, &request.id, scope)?;
+    let profile = inner.controls.resolve(&inner.client, target.urn).await?;
     let channel = target
         .channels(&profile)
         .find(|channel| channel.siid == request.siid)
         .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    let level_write = |property: Option<LevelProperty>, value| {
+        property
+            .filter(|property| property.writable && property.level.accepts_native(value))
+            .map(|property| (property.piid, json!(value)))
+            .ok_or(StatusCode::UNPROCESSABLE_ENTITY)
+    };
     let (piid, value) = match request.command {
-        SwitchValue::Power { value } => (channel.power, json!(value)),
-        SwitchValue::Mode { value } => {
+        ControlValue::Power { value } => (channel.power, json!(value)),
+        ControlValue::Brightness { value } => level_write(channel.brightness, value)?,
+        ControlValue::ColorTemperature { value } => level_write(channel.color_temperature, value)?,
+        ControlValue::Mode { value } => {
             let mode = channel
                 .mode
                 .as_ref()

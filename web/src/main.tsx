@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useState, type ReactNode }
 import { createRoot } from 'react-dom/client';
 import { api, explain, HttpError, type AccountStatus, type Device, type Inventory, type Management, type Selection, type Region } from './api';
 import { groupDevices } from './device-groups';
-import { isSwitch, PowerButton, SwitchDialog, switchError, useSwitchPower } from './switch-controls';
+import { controlKind, DeviceDialog, PowerButton, controlError, useDevicePower } from './device-controls';
 import './style.css';
 
 const paths = {
@@ -100,8 +100,8 @@ function App() {
   const [region, setRegion] = useState<Region>('cn');
   const [challenge, setChallenge] = useState(0);
   const [pollStopped, setPollStopped] = useState(false);
-  const [openSwitchId, setOpenSwitchId] = useState<string | null>(null);
-  const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
+  const [openDeviceId, setOpenDeviceId] = useState<string | null>(null);
+  const [pendingPower, setPendingPower] = useState<string | null>(null);
 
   const refreshManagement = useCallback(async () => {
     setManagement(await api.management());
@@ -171,53 +171,55 @@ function App() {
   const selectableIds = useMemo(() => new Set(selection?.selectable), [selection]);
   const publishedIds = useMemo(() => new Set(management?.hap?.published_devices), [management]);
   const canRefresh = account === 'authorized';
-  const openSwitch = page === 'devices' && canRefresh && openSwitchId !== null
-    ? snapshot?.devices.find(device => device.id === openSwitchId && isSwitch(device))
+  const openDevice = page === 'devices' && canRefresh && openDeviceId !== null
+    ? snapshot?.devices.find(device => device.id === openDeviceId)
     : undefined;
-  const switchLayout = JSON.stringify([snapshot?.fetched_at, homeFilter, search, selectedOnly, selectedOnly ? selection?.selected : null]);
-  const { values: switchPower, update: updatePower } = useSwitchPower(
-    page === 'devices' && canRefresh, Boolean(openSwitch || pendingSwitch || pending), switchLayout,
+  const openKind = openDevice && controlKind(openDevice);
+  const cardLayout = JSON.stringify([snapshot?.fetched_at, homeFilter, search, selectedOnly, selectedOnly ? selection?.selected : null]);
+  const { values: devicePower, update: updatePower } = useDevicePower(
+    page === 'devices' && canRefresh, Boolean(openKind || pendingPower || pending), cardLayout,
   );
   useEffect(() => {
-    if (page !== 'devices' || !canRefresh) setOpenSwitchId(null);
+    if (page !== 'devices' || !canRefresh) setOpenDeviceId(null);
   }, [page, canRefresh]);
   const onRefresh = () => void act('inventory', api.refreshInventory, '设备清单已更新。');
   const grouped = useMemo(() => groupDevices(snapshot?.homes ?? [], snapshot?.devices ?? [], homeFilter, search, selectedOnly, selectedIds), [snapshot, homeFilter, search, selectedOnly, selectedIds]);
 
-  async function setQuickPower(id: string, value: boolean) {
-    const current = switchPower.get(id);
-    if (pendingSwitch || pending || !current || current.primary === null) return;
-    setPendingSwitch(id);
+  async function setQuickPower(device: Device, value: boolean) {
+    const current = devicePower.get(device.id);
+    const kind = controlKind(device);
+    if (pendingPower || pending || !kind || !current || current.primary === null) return;
+    setPendingPower(device.id);
     setError('');
     setRequestId(null);
     setNotice('');
     try {
-      await api.writeSwitch(id, current.primary, { field: 'power', value });
+      await api.writeDevice(kind, device.id, current.primary, { field: 'power', value });
       updatePower({ ...current, on: value });
     } catch (cause) {
       updatePower({ ...current, on: null });
-      setError(switchError(cause));
+      setError(controlError(cause));
       setRequestId(cause instanceof HttpError ? cause.requestId : null);
     } finally {
-      setPendingSwitch(null);
+      setPendingPower(null);
     }
   }
 
   function renderDevice(device: Device) {
     const selected = selectedIds.has(device.id);
     const selectable = selectableIds.has(device.id);
-    const control = canRefresh && isSwitch(device);
-    const power = control ? switchPower.get(device.id) : undefined;
+    const control = canRefresh && controlKind(device);
+    const power = control ? devicePower.get(device.id) : undefined;
     const powerLabel = power && power.channels > 1 ? `${device.name}的第一个通道电源` : `${device.name}电源`;
-    return <li key={device.id} className="device-card" data-published={publishedIds.has(device.id)} data-quick-switch={control ? device.id : undefined}>
-      {control && <button type="button" className="device-card-trigger" aria-label={`控制 ${device.name}`} aria-haspopup="dialog" disabled={Boolean(pendingSwitch)} onClick={() => setOpenSwitchId(device.id)} />}
+    return <li key={device.id} className="device-card" data-published={publishedIds.has(device.id)} data-quick-power={control ? device.id : undefined}>
+      {control && <button type="button" className="device-card-trigger" aria-label={`控制 ${device.name}`} aria-haspopup="dialog" disabled={Boolean(pendingPower)} onClick={() => setOpenDeviceId(device.id)} />}
       <div className="device-card-heading">
         <span className="tile"><Icon name={deviceIcon(device)} size={18} /></span>
         <Badge tone={device.online ? 'positive' : 'neutral'}>{device.online === null ? '未知' : device.online ? '在线' : '离线'}</Badge>
       </div>
       <div className="device-card-name"><strong>{device.name}</strong><small>{device.model || device.id}</small></div>
       {control && <div className="device-card-power">
-        <PowerButton label={powerLabel} on={power?.on ?? null} busy={pendingSwitch === device.id} disabled={Boolean(pendingSwitch || pending)} change={value => void setQuickPower(device.id, value)} />
+        <PowerButton label={powerLabel} on={power?.on ?? null} busy={pendingPower === device.id} disabled={Boolean(pendingPower || pending)} change={value => void setQuickPower(device, value)} />
         {power && power.channels > 1 && <small>通道 1</small>}
       </div>}
       <div className="device-card-footer">
@@ -233,7 +235,7 @@ function App() {
   const qrVisible = account === 'authorizing' && !pollStopped;
 
   return <div className="app-shell">
-    {openSwitch && <SwitchDialog key={openSwitch.id} device={openSwitch} close={() => setOpenSwitchId(null)} onPower={updatePower} />}
+    {openDevice && openKind && <DeviceDialog key={openDevice.id} device={openDevice} kind={openKind} close={() => setOpenDeviceId(null)} onPower={updatePower} />}
     <aside className="sidebar">
       <a className="brand" href="#overview"><span className="brand-symbol"><Icon name="ferry" size={24} /></span><span>HomeFerry<small>本地家庭桥接</small></span></a>
       <div className="sidebar-caption">工作区</div>

@@ -40,6 +40,8 @@ struct Provider {
     light_active: AtomicBool,
     light_brightness: AtomicU8,
     light_kelvin: AtomicUsize,
+    light_mode: AtomicU8,
+    include_basic_light: AtomicBool,
     relay_s3: AtomicBool,
     relay_mode: AtomicU8,
     writes: AtomicUsize,
@@ -72,6 +74,13 @@ async fn spec(
             {"iid":2,"type":"urn:miot-spec-v2:service:switch:0","properties":properties}
         ]}));
     }
+    if ty == "urn:miot-spec-v2:device:light:0:basic-fixture:1" {
+        return Json(json!({"type":ty,"services":[
+            {"iid":2,"type":"urn:miot-spec-v2:service:light:0","properties":[
+                {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]}
+            ]}
+        ]}));
+    }
     let kind = KINDS.iter().find(|&&kind| urn(kind) == *ty).unwrap();
     if *kind == "air-conditioner" {
         return Json(json!({"type":ty,"services":[
@@ -89,7 +98,8 @@ async fn spec(
         "light" => json!([
             {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]},
             {"iid":2,"type":"urn:miot-spec-v2:property:brightness:0","format":"uint8","unit":"percentage","access":["read","write"],"value-range":[1,100,1]},
-            {"iid":4,"type":"urn:miot-spec-v2:property:color-temperature:0","format":"uint32","unit":"kelvin","access":["read","write"],"value-range":[2700,6500,1]}
+            {"iid":3,"type":"urn:miot-spec-v2:property:mode:0","format":"uint8","access":["read","write"],"value-list":[{"value":1,"description":"Day"},{"value":2,"description":"Night"}]},
+            {"iid":4,"type":"urn:miot-spec-v2:property:color-temperature:0","format":"uint32","unit":"kelvin","access":["read","write"],"value-range":[2700,6500,50]}
         ]),
         "curtain" => json!([
             {"iid":3,"type":"urn:miot-spec-v2:property:current-position:0","format":"uint8","unit":"percentage","access":["read"],"value-range":[0,100,1]},
@@ -130,7 +140,8 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
             if id.starts_with("fixture-relay.") {
                 json!({"did":id,"name":name,"model":"lumi.ctrl_neutral2.v1","spec_type":RELAY_SPEC,"isOnline":true})
             } else { json!({"did":id,"name":name,"spec_type":urn(id),"isOnline":true}) }
-        }).chain(std::iter::once(json!({"did":"fixture-relay","name":"Parent relay","model":"lumi.ctrl_neutral2.v1","spec_type":RELAY_SPEC}))).collect::<Vec<_>>()})),
+        }).chain(std::iter::once(json!({"did":"fixture-relay","name":"Parent relay","model":"lumi.ctrl_neutral2.v1","spec_type":RELAY_SPEC})))
+            .chain(state.include_basic_light.load(SeqCst).then(|| json!({"did":"basic-light","name":"Basic light","spec_type":"urn:miot-spec-v2:device:light:0:basic-fixture:1"}))).collect::<Vec<_>>()})),
         "/app/miotspec/prop/get" => {
             assert_eq!(request["datasource"], 1);
             envelope(Value::Array(
@@ -160,7 +171,9 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                             ("outlet", 2, 1) => (0, json!(state.outlet_active.load(SeqCst))),
                             ("light", 2, 1) => (0, json!(state.light_active.load(SeqCst))),
                             ("light", 2, 2) => (0, json!(state.light_brightness.load(SeqCst))),
+                            ("light", 2, 3) => (0, json!(state.light_mode.load(SeqCst))),
                             ("light", 2, 4) => (0, json!(state.light_kelvin.load(SeqCst))),
+                            ("basic-light", 2, 1) => (0, json!(true)),
                             ("fixture-relay", 2, 1) => (0, json!(true)),
                             ("fixture-relay", 3, 1) => (0, json!(state.relay_s3.load(SeqCst))),
                             ("fixture-relay", 2 | 3, 2) => (0, json!(format!("Relay {siid}"))),
@@ -230,6 +243,12 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                     assert!(state.light_active.load(SeqCst));
                     state
                         .light_brightness
+                        .store(value.as_u64().unwrap().try_into().unwrap(), SeqCst);
+                    0
+                }
+                ("light", 3) => {
+                    state
+                        .light_mode
                         .store(value.as_u64().unwrap().try_into().unwrap(), SeqCst);
                     0
                 }
@@ -698,9 +717,13 @@ async fn verify_controls(
 }
 
 async fn switch_request(app: &Router, path: &str, origin: &str, body: Value) -> Response {
+    control_request(app, &format!("switches/{path}"), origin, body).await
+}
+
+async fn control_request(app: &Router, path: &str, origin: &str, body: Value) -> Response {
     app.clone()
         .oneshot(
-            Request::post(format!("/api/miot/switches/{path}"))
+            Request::post(format!("/api/miot/{path}"))
                 .header(header::HOST, HOST)
                 .header(header::ORIGIN, origin)
                 .header(header::CONTENT_TYPE, "application/json")
@@ -769,6 +792,127 @@ async fn dashboard_controls_switch_channels_without_homekit_selection() {
         assert_eq!(cards[3]["on"], true);
         server.abort();
     }).await.unwrap();
+}
+
+#[tokio::test]
+async fn dashboard_controls_light_power_levels_and_mode() {
+    tokio::time::timeout(Duration::from_secs(12), async {
+        let cloud = Arc::new(Provider::default());
+        cloud.include_basic_light.store(true, SeqCst);
+        cloud.light_brightness.store(45, SeqCst);
+        cloud.light_kelvin.store(3000, SeqCst);
+        cloud.light_mode.store(1, SeqCst);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let fake = Router::new()
+            .route("/spec", get(spec))
+            .fallback(post(provider))
+            .with_state(cloud.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
+        let tmp = tempfile::tempdir().unwrap();
+        let manage = fixture_management(&root, &tmp.path().join("state"), Duration::from_secs(3));
+        let app = &manage.router;
+        seed(&manage).await;
+        assert_eq!(
+            call(app, "POST", REFRESH).await.status(),
+            StatusCode::NO_CONTENT
+        );
+        let cards = switch_json(
+            control_request(
+                app,
+                "controls/power",
+                ORIGIN,
+                json!({"ids":["switch","light","basic-light","outlet"]}),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            cards,
+            json!([
+                {"id":"switch","primary":2,"channels":1,"on":false},
+                {"id":"light","primary":2,"channels":1,"on":false},
+                {"id":"basic-light","primary":2,"channels":1,"on":true}
+            ])
+        );
+        let initial =
+            switch_json(control_request(app, "lights/state", ORIGIN, json!({"id":"light"})).await)
+                .await;
+        assert_eq!(
+            initial["channels"][0]["brightness"],
+            json!({"min":1,"max":100,"step":1,"writable":true,"value":45})
+        );
+        assert_eq!(
+            initial["channels"][0]["color_temperature"],
+            json!({"min":2700,"max":6500,"step":50,"writable":true,"value":3000})
+        );
+        let basic = switch_json(
+            control_request(app, "lights/state", ORIGIN, json!({"id":"basic-light"})).await,
+        )
+        .await;
+        assert_eq!(
+            basic["channels"][0],
+            json!({"siid":2,"label":null,"on":true,"mode":null})
+        );
+        let command = |id, field, value| json!({"id":id,"siid":2,"field":field,"value":value});
+        let result = control_request(
+            app,
+            "switches/write",
+            ORIGIN,
+            command("light", "power", json!(true)),
+        )
+        .await;
+        assert_eq!(result.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let result = control_request(
+            app,
+            "lights/write",
+            "http://elsewhere.invalid",
+            command("light", "power", json!(true)),
+        )
+        .await;
+        assert_eq!(result.status(), StatusCode::FORBIDDEN);
+        for (id, field, value) in [
+            ("light", "brightness", 101),
+            ("light", "color_temperature", 3551),
+            ("light", "mode", 3),
+            ("basic-light", "brightness", 50),
+        ] {
+            let result = control_request(
+                app,
+                "lights/write",
+                ORIGIN,
+                command(id, field, json!(value)),
+            )
+            .await;
+            assert_eq!(
+                result.status(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid {field} for {id}"
+            );
+        }
+        assert!(!cloud.light_active.load(SeqCst));
+        for (field, value) in [
+            ("power", json!(true)),
+            ("brightness", json!(67)),
+            ("color_temperature", json!(3550)),
+            ("mode", json!(2)),
+        ] {
+            let result =
+                control_request(app, "lights/write", ORIGIN, command("light", field, value)).await;
+            assert_eq!(result.status(), StatusCode::NO_CONTENT, "valid {field}");
+        }
+        let updated =
+            switch_json(control_request(app, "lights/state", ORIGIN, json!({"id":"light"})).await)
+                .await;
+        let channel = &updated["channels"][0];
+        assert_eq!(channel["on"], true);
+        assert_eq!(channel["brightness"]["value"], 67);
+        assert_eq!(channel["color_temperature"]["value"], 3550);
+        assert_eq!(channel["mode"]["value"], 2);
+        server.abort();
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

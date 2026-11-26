@@ -126,6 +126,10 @@ select { padding: .47rem; border: 1px solid #cbdadf; border-radius: 8px; min-hei
 .device-channel h3 { font-size: .95rem; overflow-wrap: anywhere; }
 .device-channel-mode { font-size: .84rem; }
 .device-channel-mode select { max-width: 68%; }
+.device-level { display: flex; align-items: center; gap: .65rem; }
+.device-level-label { display: grid; flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .2rem .55rem; font-size: .84rem; }
+.device-level-label output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.device-level-label input { grid-column: 1 / -1; width: 100%; min-height: 28px; accent-color: var(--teal); }
 .device-control-error { color: #833c15; }
 .device-card[data-published="true"] { border-color: #aad7c7; }
 .device-card-heading, .device-card-footer { display: flex; justify-content: space-between; align-items: center; gap: .4rem; flex-wrap: wrap; }

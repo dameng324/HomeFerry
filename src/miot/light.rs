@@ -81,6 +81,14 @@ impl LightLevel {
         }
     }
 
+    pub(crate) fn native_range(self) -> (u32, u32, u32) {
+        (self.min, self.max, self.step)
+    }
+
+    pub(crate) fn accepts_native(self, value: u32) -> bool {
+        (self.min..=self.max).contains(&value) && (value - self.min).is_multiple_of(self.step)
+    }
+
     pub(crate) fn hap_range(self) -> (u32, u32) {
         match self.role {
             Role::Brightness => (0, self.max),

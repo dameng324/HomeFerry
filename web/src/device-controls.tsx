@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, explain, HttpError, type Device, type SwitchChannel, type SwitchPower, type SwitchValue } from './api';
+import { api, explain, HttpError, type ControlKind, type ControlValue, type Device, type DeviceChannel, type DevicePower, type LightLevel } from './api';
 
-export function isSwitch(device: Device) {
-  return device.spec_type?.startsWith('urn:miot-spec-v2:device:switch:') ?? false;
+export function controlKind(device: Device): ControlKind | null {
+  if (device.spec_type?.startsWith('urn:miot-spec-v2:device:switch:')) return 'switches';
+  if (device.spec_type?.startsWith('urn:miot-spec-v2:device:light:')) return 'lights';
+  return null;
 }
 
-export function switchError(error: unknown) {
+export function controlError(error: unknown) {
   if (error instanceof HttpError) {
     if (error.status === 404) return '设备已不在当前清单中。';
-    if (error.status === 422) return '该设备不支持此开关操作。';
+    if (error.status === 422) return '该设备不支持此操作或数值。';
     if (error.status === 502 || error.status === 504) return '米家未确认操作，请刷新状态。';
   }
   return explain(error);
 }
 
-export function useSwitchPower(enabled: boolean, paused: boolean, layout: string) {
-  const [values, setValues] = useState(() => new Map<string, SwitchPower>());
+export function useDevicePower(enabled: boolean, paused: boolean, layout: string) {
+  const [values, setValues] = useState(() => new Map<string, DevicePower>());
   const revision = useRef(0);
 
-  const update = useCallback((row: SwitchPower) => {
+  const update = useCallback((row: DevicePower) => {
     revision.current += 1;
     setValues(current => new Map(current).set(row.id, row));
   }, []);
@@ -38,10 +40,10 @@ export function useSwitchPower(enabled: boolean, paused: boolean, layout: string
     async function poll() {
       if (reading || controller.signal.aborted || document.visibilityState !== 'visible') return;
       const ids = new Set<string>();
-      for (const card of document.querySelectorAll<HTMLElement>('[data-quick-switch]')) {
+      for (const card of document.querySelectorAll<HTMLElement>('[data-quick-power]')) {
         const rect = card.getBoundingClientRect();
-        if (rect.bottom > 0 && rect.top < window.innerHeight && card.dataset.quickSwitch) {
-          ids.add(card.dataset.quickSwitch);
+        if (rect.bottom > 0 && rect.top < window.innerHeight && card.dataset.quickPower) {
+          ids.add(card.dataset.quickPower);
         }
       }
       const visible = [...ids].slice(0, 24);
@@ -51,7 +53,7 @@ export function useSwitchPower(enabled: boolean, paused: boolean, layout: string
       reading = true;
       const requestRevision = revision.current;
       try {
-        const rows = await api.switchPower(visible, controller.signal);
+        const rows = await api.devicePower(visible, controller.signal);
         if (controller.signal.aborted || revision.current !== requestRevision) return;
         last = key;
         lastRead = Date.now();
@@ -109,19 +111,49 @@ export function PowerButton({ label, on, busy, disabled, change }: {
   </button>;
 }
 
-export function SwitchDialog({ device, close, onPower }: {
+function LightAdjustment({ level, label, unit, disabled, apply }: {
+  level: LightLevel;
+  label: string;
+  unit: string;
+  disabled: boolean;
+  apply: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const value = draft ?? level.value;
+  const valid = value !== null && value >= level.min && value <= level.max && (value - level.min) % level.step === 0;
+  return <div className="device-level">
+    <label className="device-level-label">
+      <span>{label}</span>
+      <output>{value === null ? '状态未知' : `${value} ${unit}`}</output>
+      {level.writable && <input type="range" aria-label={label} min={level.min} max={level.max} step={level.step}
+        value={value ?? level.min} disabled={disabled} onChange={event => setDraft(Number(event.target.value))} />}
+    </label>
+    {level.writable && <button type="button" className="button secondary small" aria-label={`应用${label}`} disabled={disabled || !valid || value === level.value}
+      onClick={() => { if (value !== null && valid) apply(value); }}>应用</button>}
+  </div>;
+}
+
+function changeChannel(channel: DeviceChannel, command: ControlValue, acknowledged: boolean): DeviceChannel {
+  if (command.field === 'power') return { ...channel, on: acknowledged ? command.value : null };
+  const level = channel[command.field];
+  if (!level) return channel;
+  return { ...channel, [command.field]: { ...level, value: acknowledged ? command.value : null } };
+}
+
+export function DeviceDialog({ device, kind, close, onPower }: {
   device: Device;
+  kind: ControlKind;
   close: () => void;
-  onPower: (row: SwitchPower) => void;
+  onPower: (row: DevicePower) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [channels, setChannels] = useState<SwitchChannel[] | null>(null);
+  const [channels, setChannels] = useState<DeviceChannel[] | null>(null);
   const [reading, setReading] = useState(true);
   const [pending, setPending] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
-  const publishPower = useCallback((values: SwitchChannel[]) => {
+  const publishPower = useCallback((values: DeviceChannel[]) => {
     onPower({ id: device.id, primary: values[0]?.siid ?? null, channels: values.length, on: values[0]?.on ?? null });
   }, [device.id, onPower]);
 
@@ -138,7 +170,7 @@ export function SwitchDialog({ device, close, onPower }: {
     let attempts = 0;
     async function load() {
       try {
-        const result = await api.switchState(device.id, controller.signal);
+        const result = await api.deviceState(kind, device.id, controller.signal);
         if (controller.signal.aborted) return;
         setChannels(result.channels);
         publishPower(result.channels);
@@ -149,7 +181,7 @@ export function SwitchDialog({ device, close, onPower }: {
           return;
         }
         setChannels(null);
-        setError(switchError(cause));
+        setError(controlError(cause));
       }
       setReading(false);
     }
@@ -158,7 +190,7 @@ export function SwitchDialog({ device, close, onPower }: {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [device.id, attempt, publishPower]);
+  }, [kind, device.id, attempt, publishPower]);
 
   function refresh() {
     setReading(true);
@@ -166,34 +198,25 @@ export function SwitchDialog({ device, close, onPower }: {
     setAttempt(value => value + 1);
   }
 
-  async function apply(channel: SwitchChannel, command: SwitchValue) {
+  async function apply(channel: DeviceChannel, command: ControlValue) {
     if (!channels || pending !== null || reading) return;
     setPending(channel.siid);
     setError('');
+    let acknowledged = false;
     try {
-      await api.writeSwitch(device.id, channel.siid, command);
-      const next = channels.map(value => {
-        if (value.siid !== channel.siid) return value;
-        if (command.field === 'power') return { ...value, on: command.value };
-        return { ...value, mode: value.mode && { ...value.mode, value: command.value } };
-      });
-      setChannels(next);
-      if (command.field === 'power') publishPower(next);
+      await api.writeDevice(kind, device.id, channel.siid, command);
+      acknowledged = true;
     } catch (cause) {
-      const next = channels.map(value => {
-        if (value.siid !== channel.siid) return value;
-        if (command.field === 'power') return { ...value, on: null };
-        return { ...value, mode: value.mode && { ...value.mode, value: null } };
-      });
+      setError(controlError(cause));
+    } finally {
+      const next = channels.map(value => value.siid === channel.siid ? changeChannel(value, command, acknowledged) : value);
       setChannels(next);
       if (command.field === 'power') publishPower(next);
-      setError(switchError(cause));
-    } finally {
       setPending(null);
     }
   }
 
-  return <dialog ref={dialog} className="device-dialog" aria-labelledby="switch-dialog-title" onCancel={event => {
+  return <dialog ref={dialog} className="device-dialog" aria-labelledby="device-dialog-title" onCancel={event => {
     event.preventDefault();
     close();
   }} onClick={event => {
@@ -202,23 +225,27 @@ export function SwitchDialog({ device, close, onPower }: {
     if (event.clientX < rect.left || event.clientX >= rect.right || event.clientY < rect.top || event.clientY >= rect.bottom) close();
   }}>
     <header className="device-dialog-heading">
-      <div><h2 id="switch-dialog-title">{device.name}</h2>{device.model && <p>{device.model}</p>}</div>
+      <div><h2 id="device-dialog-title">{device.name}</h2>{device.model && <p>{device.model}</p>}</div>
       <button type="button" className="icon-button" aria-label="关闭设备控制" onClick={close}>×</button>
     </header>
     <div className="device-dialog-body">
       {error && <p role="alert" className="device-control-error">{error}</p>}
       {reading && !channels && <p role="status">正在读取设备状态…</p>}
-      {channels?.length === 0 && <p>此设备没有可用的开关通道。</p>}
+      {channels?.length === 0 && <p>此设备没有可用的控制通道。</p>}
       {channels?.map((channel, index) => {
-        const name = channel.label || `通道 ${index + 1}`;
+        const name = channel.label || (kind === 'lights' && channels.length === 1 ? '灯光' : `通道 ${index + 1}`);
         const disabled = reading || pending !== null;
         return <section className="device-channel" key={channel.siid}>
           <div className="device-channel-heading">
             <h3>{name}</h3>
             <PowerButton label={`${name}电源`} on={channel.on} busy={pending === channel.siid} disabled={disabled} change={value => void apply(channel, { field: 'power', value })} />
           </div>
+          {channel.brightness && <LightAdjustment key={`brightness:${attempt}:${channel.brightness.value}`} level={channel.brightness} label="亮度" unit="%" disabled={disabled}
+            apply={value => void apply(channel, { field: 'brightness', value })} />}
+          {channel.color_temperature && <LightAdjustment key={`temperature:${attempt}:${channel.color_temperature.value}`} level={channel.color_temperature} label="色温" unit="K" disabled={disabled}
+            apply={value => void apply(channel, { field: 'color_temperature', value })} />}
           {channel.mode && <label className="device-channel-mode">
-            <span>开关模式</span>
+            <span>{kind === 'lights' ? '灯光模式' : '开关模式'}</span>
             <select value={channel.mode.value ?? ''} disabled={disabled || !channel.mode.writable} onChange={event => void apply(channel, { field: 'mode', value: Number(event.target.value) })}>
               <option value="" disabled>状态未知</option>
               {channel.mode.choices.map(mode => <option key={mode.value} value={mode.value}>{mode.name}</option>)}
