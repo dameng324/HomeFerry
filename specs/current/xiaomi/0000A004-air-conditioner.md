@@ -12,8 +12,8 @@ Device type `air-conditioner` must expose exactly one `air-conditioner` service 
 | --- | --- | --- | --- |
 | Power | `air-conditioner.on` | `r+w`, `bool` | `false` powers off. A mode selection can request `true` before changing mode. |
 | HVAC mode | `air-conditioner.mode` | `r+w`, integer enum | Values fit `uint8` and use unique codes. Accepted labels ignore case and surrounding whitespace. `Auto`/`Automatic`, `Heat`/`Heating`, `Cool`/`Cooling`, `Dry`/`Dehumidify`, and `Fan`/`Fan Only` map to separate roles. Duplicate recognized roles invalidate the control group. |
-| Target temperature | `air-conditioner.target-temperature` | `r+w`, the six 8/16/32-bit integer formats or `float`/`double` | `celsius`, `[min,max,step]` with `0 ≤ min < max ≤ 50` and `0.1 ≤ step ≤ max − min`. Integer bounds and steps are integral for integer formats. Validate writes against this range and quantize to its step. |
-| Ambient temperature | `environment.temperature` or `temperature-sensor.temperature` | `r`, numeric | `celsius`. HomeFerry accepts observations in `−100..100 °C`. |
+| Target temperature | `air-conditioner.target-temperature` | `r+w`, the six 8/16/32-bit integer formats or `float`/`double` | `celsius`, `[min,max,step]` with finite, representable bounds and a positive step no larger than the span. Integer bounds and steps are integral for integer formats. The HomeKit setpoint uses native steps in `10..38 °C`. |
+| Ambient temperature | `environment.temperature` or `temperature-sensor.temperature` | `r`, numeric | `celsius`. HomeKit clamps observations to `0..100 °C`. |
 | Ambient humidity | `environment.relative-humidity` or `humidity-sensor.relative-humidity` | `r`, numeric, optional | `percentage`, accepted observations `0..100`. Published as a separate HumiditySensor service. |
 
 | Public model at revision `1` | `on` | `mode` and codes | `target-temperature` | Ambient readings |

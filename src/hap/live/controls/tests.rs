@@ -66,6 +66,27 @@ fn thermostat_keeps_dry_mode_when_home_echoes_cool_and_changes_temperature() {
 }
 
 #[test]
+fn homekit_range_endpoints_are_on_native_steps() {
+    let limits: Setpoint =
+        serde_json::from_value(json!({"min":5.0,"max":45.0,"step":2.0,"integer":true})).unwrap();
+    let clipped = target_range(limits).unwrap();
+    assert_eq!((clipped.min, clipped.max), (11.0, 37.0));
+    assert_eq!(clipped.encode(&json!(36)), Some(json!(37)));
+    assert_eq!(
+        target_observation(limits, clipped, &json!(45)),
+        Some(json!(37.0))
+    );
+
+    let native =
+        serde_json::from_value(json!({"role":"ColorTemperature","min":2050,"max":6450,"step":200}))
+            .unwrap();
+    let clipped = HapLightLevel::new(native).unwrap();
+    assert_eq!(clipped.range(), (155, 377));
+    assert_eq!(clipped.observe(&json!(2250)), Some(json!(377)));
+    assert_eq!(clipped.encode(&json!(377)), Some(json!(2650)));
+}
+
+#[test]
 fn curtain_reports_movement_and_preserves_the_explicit_target() {
     let property = |piid| Property {
         did: "fixture".into(),

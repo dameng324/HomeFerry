@@ -123,11 +123,14 @@ impl Setpoint {
             return None;
         }
         let [min, max, step] = range(property)?;
-        if min < 0.0
-            || max > 50.0
-            || min >= max
-            || step < 0.1
-            || step > max - min
+        let span = max - min;
+        if min < -273.15
+            || !span.is_finite()
+            || step <= 0.0
+            || step > span
+            || min + step <= min
+            || max - step >= max
+            || span / step > (1_u64 << 53) as f64 - 1.0
             || (integer && [min, max, step].iter().any(|v| v.fract() != 0.0))
         {
             return None;
@@ -137,6 +140,21 @@ impl Setpoint {
             max,
             step,
             integer,
+        })
+    }
+
+    pub(crate) fn clipped(self, min: f64, max: f64) -> Option<Self> {
+        let min = self.min.max(min);
+        let max = self.max.min(max);
+        if min > max {
+            return None;
+        }
+        let first = ((min - self.min) / self.step - 1e-8).ceil();
+        let last = ((max - self.min) / self.step + 1e-8).floor();
+        (first < last).then(|| Self {
+            min: (self.min + first * self.step).clamp(min, max),
+            max: (self.min + last * self.step).clamp(min, max),
+            ..self
         })
     }
 

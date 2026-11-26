@@ -10,7 +10,7 @@ HAP service UUID `00000043-0000-1000-8000-0026BB765291`. Published with optional
 | --- | --- | --- | --- | --- |
 | On | `25` | `bool` | `pr,pw,ev` | Power on/off. |
 | Brightness | `08` | `int` | `pr,pw,ev` | `percentage`, `minValue=0`, `maxValue` from the MIoT brightness spec, `minStep=1`. HomeFerry quantizes the write to the provider's step. |
-| ColorTemperature | `CE` | `uint32` | `pr,pw,ev` | Integer mireds, with `minValue=round(1,000,000 / kelvin_max)` and `maxValue=round(1,000,000 / kelvin_min)`, `minStep=1`. Metadata omits the `unit` field. |
+| ColorTemperature | `CE` | `uint32` | `pr,pw,ev` | Integer mireds, step `1`. The first and last usable native Kelvin steps within `2500..20000 K` determine the published bounds in mireds. Observations outside those bounds map to the nearest endpoint. Metadata omits the `unit` field. |
 
 The public `yeelink.light.ceiling1` example uses MIoT service `2`. Read `(2,1)`, `(2,2)` and `(2,4)` on Xiaomi. Check HAP Lightbulb service IID `132`, with On at `133`, Brightness at `145` and ColorTemperature at `147`. The spec's `2700..6500 K` yields `154..370` mireds. A write of `250` maps to `4000 K`. A grouped write can include On, Brightness and ColorTemperature for the same light service. HomeFerry applies an explicit power-on before the adjustments and an explicit power-off after them. A partial provider failure leaves acknowledged changes visible and returns an error for the failed and unattempted items. Brightness `0` is an adjustment that may quantize to the provider's minimum. Send On `false` to request power-off.
 

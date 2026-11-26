@@ -14,7 +14,7 @@ const modeNames: Record<string, { label: string; tone: string }> = {
   automatic: { label: '自动', tone: 'auto' },
 };
 
-const temperature = (value: number | null | undefined) => value == null ? '—' : `${Number(value.toFixed(2))} °C`;
+const temperature = (value: number | null | undefined, precision = 2) => value == null ? '—' : `${Number(value.toFixed(precision))} °C`;
 
 function Setpoint({ level, disabled, apply }: { level: LightLevel; disabled: boolean; apply: (value: number) => void }) {
   const [draft, setDraft] = useState<number | null>(null);
@@ -26,7 +26,7 @@ function Setpoint({ level, disabled, apply }: { level: LightLevel; disabled: boo
     <span>设定温度</span>
     <div className="thermostat-stepper">
       {level.writable && <button type="button" aria-label="降低设定温度" disabled={disabled || value === null || index === 0} onClick={() => move(-1)}>−</button>}
-      <output aria-label="设定温度">{temperature(value)}</output>
+      <output aria-label="设定温度">{temperature(value, 8)}</output>
       {level.writable && <button type="button" aria-label="提高设定温度" disabled={disabled || (value !== null && index >= lastStep)} onClick={() => value === null ? setDraft(level.min) : move(1)}>+</button>}
     </div>
     {level.writable && <button type="button" className="button secondary small" disabled={disabled || draft === null || draft === level.value}

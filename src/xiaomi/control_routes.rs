@@ -439,9 +439,11 @@ async fn state(
                         value: power_value(at(property.address)),
                     };
                     ClimateView {
-                        temperature: climate
-                            .temperature
-                            .map(|address| number(address, -100.0, 150.0)),
+                        temperature: climate.temperature.map(|address| {
+                            at(address)
+                                .and_then(Value::as_f64)
+                                .filter(|value| *value >= -273.15 && value.is_finite())
+                        }),
                         humidity: climate.humidity.map(|address| number(address, 0.0, 100.0)),
                         target: climate
                             .target
@@ -632,9 +634,7 @@ fn cloud_status(error: Error) -> StatusCode {
 }
 
 fn level_value(property: LevelProperty, value: Option<&Value>) -> Option<u32> {
-    let (min, max, _) = property.level.native_range();
-    let level = u32::try_from(value?.as_u64()?).ok()?;
-    (min..=max).contains(&level).then_some(level)
+    property.level.observe_native(value?)
 }
 
 fn power_value(value: Option<&Value>) -> Option<bool> {

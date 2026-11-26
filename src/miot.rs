@@ -5,7 +5,7 @@ use url::Url;
 mod controls;
 mod device_controls;
 mod light;
-pub(crate) use controls::ControlGroup;
+pub(crate) use controls::{ControlGroup, Setpoint};
 pub(crate) use device_controls::{
     ControlChannel, ControlKind, ControlMode, LevelProperty, SwingProperty, control_channels,
 };
@@ -55,15 +55,6 @@ pub(crate) struct Capability {
     pub(crate) writable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) level: Option<LightLevel>,
-}
-
-impl Capability {
-    pub(crate) fn observe(&self, value: Value) -> Option<Value> {
-        match self.level {
-            Some(level) => level.observe(&value),
-            None => normalize(self.role, value),
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -304,7 +295,7 @@ pub(crate) fn normalize(role: Role, value: Value) -> Option<Value> {
             .map(Value::Bool),
         Role::Temperature => value
             .as_f64()
-            .filter(|n| (-100.0..=100.0).contains(n))
+            .filter(|n| n.is_finite())
             .map(|n| serde_json::json!(n)),
         Role::Brightness | Role::ColorTemperature => None,
         Role::Humidity => value

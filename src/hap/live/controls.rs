@@ -3,7 +3,98 @@ mod tests;
 
 use serde_json::{Value, json};
 
-use crate::miot::{self, ControlGroup, Property, Role};
+use crate::miot::{self, ControlGroup, Property, Role, Setpoint};
+
+pub(super) const CURRENT_TEMPERATURE_MIN: f64 = 0.0;
+pub(super) const CURRENT_TEMPERATURE_MAX: f64 = 100.0;
+
+pub(super) fn current_temperature(value: &Value) -> Option<Value> {
+    let value = value
+        .as_f64()?
+        .clamp(CURRENT_TEMPERATURE_MIN, CURRENT_TEMPERATURE_MAX);
+    Some(json!((value * 10.0).round() / 10.0))
+}
+
+pub(super) fn target_range(limits: Setpoint) -> Option<Setpoint> {
+    limits.clipped(10.0, 38.0)
+}
+
+#[derive(Clone)]
+pub(super) struct HapLightLevel {
+    native: miot::LightLevel,
+    min: u32,
+    max: u32,
+}
+
+impl HapLightLevel {
+    pub(super) fn new(native: miot::LightLevel) -> Option<Self> {
+        let (min, max, step) = native.native_range();
+        let (min, max) = match native.role {
+            Role::Brightness => (min, max),
+            Role::ColorTemperature => {
+                let low = min.max(2500);
+                let high = max.min(20000);
+                if low > high {
+                    return None;
+                }
+                let first = (low - min).div_ceil(step);
+                let last = (high - min) / step;
+                if first > last {
+                    return None;
+                }
+                let bounds = (min + first * step, min + last * step);
+                if mirek(bounds.0) == mirek(bounds.1) {
+                    return None;
+                }
+                bounds
+            }
+            _ => return None,
+        };
+        Some(Self { native, min, max })
+    }
+
+    pub(super) fn range(&self) -> (u32, u32) {
+        match self.native.role {
+            Role::Brightness => (0, self.max),
+            _ => (mirek(self.max), mirek(self.min)),
+        }
+    }
+
+    fn observe(&self, value: &Value) -> Option<Value> {
+        match self.native.role {
+            Role::Brightness => value
+                .as_u64()
+                .filter(|&value| value <= u64::from(self.max))
+                .map(|value| json!(value)),
+            _ => Some(json!(mirek(
+                self.native.observe_native(value)?.clamp(self.min, self.max)
+            ))),
+        }
+    }
+
+    fn encode(&self, value: &Value) -> Option<Value> {
+        let value = u32::try_from(value.as_u64()?).ok()?;
+        let (min, max) = self.range();
+        if !(min..=max).contains(&value) {
+            return None;
+        }
+        let value = match self.native.role {
+            Role::Brightness => value,
+            _ => mirek(value),
+        }
+        .clamp(self.min, self.max);
+        let (_, _, step) = self.native.native_range();
+        let offset = u64::from(value - self.min);
+        let step = u64::from(step);
+        Some(json!(
+            u64::from(self.min) + (offset + step / 2) / step * step
+        ))
+    }
+}
+
+fn mirek(value: u32) -> u32 {
+    (1_000_000 + value / 2) / value
+}
 
 pub(super) const SERVICE_IID: u64 = 2_000_000;
 pub(in crate::hap) const HVAC_MODE_IID: u64 = SERVICE_IID + 9;
@@ -13,7 +104,7 @@ pub(in crate::hap) const HVAC_UNITS_IID: u64 = SERVICE_IID + 11;
 #[derive(Clone)]
 pub(in crate::hap) enum Encoding {
     Scalar(Role),
-    LightLevel(miot::LightLevel),
+    LightLevel(HapLightLevel),
     Position,
 }
 
@@ -128,6 +219,9 @@ pub(super) fn characteristics<'a>(
             limits,
             ..
         } => {
+            let Some(target) = target_range(*limits) else {
+                return Vec::new();
+            };
             let selected = match lookup(power).and_then(power_state) {
                 Some(false) => Some(0),
                 Some(true) => lookup(mode).and_then(|value| modes.display(value)),
@@ -154,17 +248,16 @@ pub(super) fn characteristics<'a>(
                     4,
                     "11",
                     "float",
-                    json!({"unit":"celsius","minValue":-100,"maxValue":100,"minStep":0.1}),
-                    lookup(temperature)
-                        .and_then(|value| miot::normalize(Role::Temperature, value.clone())),
+                    json!({"unit":"celsius","minValue":CURRENT_TEMPERATURE_MIN,"maxValue":CURRENT_TEMPERATURE_MAX,"minStep":0.1}),
+                    lookup(temperature).and_then(current_temperature),
                     None,
                 ),
                 new(
                     10,
                     "35",
                     "float",
-                    json!({"unit":"celsius","minValue":limits.min,"maxValue":limits.max,"minStep":0.1}),
-                    lookup(setpoint).and_then(|value| limits.observe(value)),
+                    json!({"unit":"celsius","minValue":target.min,"maxValue":target.max,"minStep":0.1}),
+                    lookup(setpoint).and_then(|value| target_observation(*limits, target, value)),
                     None,
                 ),
                 new(
@@ -178,6 +271,11 @@ pub(super) fn characteristics<'a>(
             ]
         }
     }
+}
+
+fn target_observation(native: Setpoint, target: Setpoint, value: &Value) -> Option<Value> {
+    let value = native.observe(value)?.as_f64()?;
+    Some(json!(value.clamp(target.min, target.max)))
 }
 
 pub(super) struct ClimatePlan {
@@ -202,6 +300,7 @@ pub(super) fn climate_plan<'a>(
     else {
         return None;
     };
+    let target_range = target_range(*limits)?;
     let (mut requested_mode, mut requested_temp) = (None, None);
     for &(iid, value) in writes {
         match iid {
@@ -209,7 +308,7 @@ pub(super) fn climate_plan<'a>(
                 requested_mode = Some(value.as_u64().filter(|&mode| mode <= 3)? as u8);
             }
             HVAC_TEMP_IID if requested_temp.is_none() => {
-                requested_temp = Some(limits.encode(value)?)
+                requested_temp = Some(target_range.encode(value)?)
             }
             _ => return None,
         }

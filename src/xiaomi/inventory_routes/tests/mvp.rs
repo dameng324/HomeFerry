@@ -1,5 +1,5 @@
 use std::net::SocketAddr;
-use std::sync::atomic::AtomicU8;
+use std::sync::atomic::{AtomicI32, AtomicU8};
 
 use hap_crypto::ControllerKeypair;
 use hap_model::{CharacteristicType, ServiceType, parse_accessories};
@@ -41,6 +41,7 @@ struct Provider {
     air_fan: AtomicU8,
     air_vertical_swing: AtomicBool,
     air_ambient_unavailable: AtomicBool,
+    air_ambient_offset: AtomicI32,
     outlet_active: AtomicBool,
     light_active: AtomicBool,
     light_brightness: AtomicU8,
@@ -92,7 +93,7 @@ async fn spec(
             json!({"iid":2,"type":"urn:miot-spec-v2:service:air-conditioner:0","properties":[
                 {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]},
                 {"iid":2,"type":"urn:miot-spec-v2:property:mode:0","format":"uint8","access":["read","write"],"value-list":[{"value":5,"description":"Heat"},{"value":9,"description":"Cool"},{"value":2,"description":"Dry"},{"value":3,"description":"Fan"},{"value":8,"description":"Off"}]},
-                {"iid":4,"type":"urn:miot-spec-v2:property:target-temperature:0","format":"float","unit":"celsius","access":["read","write"],"value-range":[16,31,0.5]}
+                {"iid":4,"type":"urn:miot-spec-v2:property:target-temperature:0","format":"float","unit":"celsius","access":["read","write"],"value-range":[5,45,0.5]}
             ]}),
         ];
         let mut ambient = vec![
@@ -116,7 +117,7 @@ async fn spec(
             {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]},
             {"iid":2,"type":"urn:miot-spec-v2:property:brightness:0","format":"uint8","unit":"percentage","access":["read","write"],"value-range":[1,100,1]},
             {"iid":3,"type":"urn:miot-spec-v2:property:mode:0","format":"uint8","access":["read","write"],"value-list":[{"value":1,"description":"Day"},{"value":2,"description":"Night"}]},
-            {"iid":4,"type":"urn:miot-spec-v2:property:color-temperature:0","format":"uint32","unit":"kelvin","access":["read","write"],"value-range":[2700,6500,50]}
+            {"iid":4,"type":"urn:miot-spec-v2:property:color-temperature:0","format":"uint32","unit":"kelvin","access":["read","write"],"value-range":[2000,6500,50]}
         ]),
         "curtain" => json!([
             {"iid":3,"type":"urn:miot-spec-v2:property:current-position:0","format":"uint8","unit":"percentage","access":["read"],"value-range":[0,100,1]},
@@ -198,7 +199,10 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                             {
                                 (-1, Value::Null)
                             }
-                            ("air-conditioner", 4, 7) => (0, json!(28.0)),
+                            ("air-conditioner", 4, 7) => (
+                                0,
+                                json!(28.0 + f64::from(state.air_ambient_offset.load(SeqCst))),
+                            ),
                             ("air-conditioner", 4, 9) => (0, json!(53)),
                             ("outlet", 2, 1) => (0, json!(state.outlet_active.load(SeqCst))),
                             ("light", 2, 1) => (0, json!(state.light_active.load(SeqCst))),
@@ -640,7 +644,7 @@ async fn verify_controls(
         std::mem::take(&mut *cloud.air_writes.lock().unwrap()),
         [1, 2, 4]
     );
-    assert_eq!(command(session, set_temperature, json!(32)).await, -70410);
+    assert_eq!(command(session, set_temperature, json!(38.5)).await, -70410);
     assert_eq!(command(session, set_mode, json!(4)).await, -70410);
     assert_eq!(command(session, set_mode, json!(2)).await, 0);
     assert!(cloud.air_writes.lock().unwrap().is_empty());
@@ -897,7 +901,7 @@ async fn dashboard_controls_light_power_levels_and_mode() {
         );
         assert_eq!(
             initial["channels"][0]["color_temperature"],
-            json!({"min":2700,"max":6500,"step":50,"writable":true,"value":3000})
+            json!({"min":2000,"max":6500,"step":50,"writable":true,"value":3000})
         );
         let basic = switch_json(
             control_request(app, "lights/state", ORIGIN, json!({"id":"basic-light"})).await,
@@ -1000,7 +1004,7 @@ async fn dashboard_controls_thermostat_native_modes_and_optional_fan() {
         assert_eq!(initial["climate"], json!({
             "temperature":28.0,
             "humidity":53.0,
-            "target":{"min":16.0,"max":31.0,"step":0.5,"writable":true,"value":23.0},
+            "target":{"min":5.0,"max":45.0,"step":0.5,"writable":true,"value":23.0},
             "fan":{"writable":true,"choices":[{"value":0,"name":"Auto"},{"value":4,"name":"Level4"}],"value":0},
             "vertical_swing":{"writable":true,"value":false},
             "horizontal_swing":null
@@ -1015,7 +1019,7 @@ async fn dashboard_controls_thermostat_native_modes_and_optional_fan() {
             (2, "mode", json!(0)),
             (2, "mode", json!(8)),
             (2, "target_temperature", json!(23.7)),
-            (2, "target_temperature", json!(31.5)),
+            (2, "target_temperature", json!(45.5)),
             (2, "fan", json!(3)),
             (3, "fan", json!(4)),
             (2, "horizontal_swing", json!(true)),
@@ -1065,6 +1069,132 @@ async fn live_bridge_completes_cloud_homekit_round_trip_and_preserves_identity()
     tokio::time::timeout(Duration::from_secs(35), scenario())
         .await
         .unwrap();
+}
+
+async fn verify_range_limits(
+    graph: &[hap_model::Accessory],
+    session: &SecureSession,
+    observer: &SecureSession,
+    events: &mut tokio::sync::mpsc::Receiver<hap_transport::EventNotification>,
+    cloud: &Provider,
+    app: &Router,
+) {
+    use CharacteristicType as C;
+    let color = characteristic(graph, ServiceType::LightBulb, C::ColorTemperature);
+    let target = characteristic(graph, ServiceType::Thermostat, C::TargetTemperature);
+    let ambient = characteristic(graph, ServiceType::Thermostat, C::CurrentTemperature);
+    let same_accessory: Vec<_> = graph
+        .iter()
+        .filter(|device| device.aid == ambient.0)
+        .cloned()
+        .collect();
+    let sensor = characteristic(
+        &same_accessory,
+        ServiceType::TemperatureSensor,
+        C::CurrentTemperature,
+    );
+    let read = |(aid, iid)| async move {
+        let response = session
+            .request(
+                "GET",
+                &format!("/characteristics?id={aid}.{iid}&meta=1"),
+                MEDIA,
+                &[],
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status, 200);
+        serde_json::from_slice::<Value>(&response.body).unwrap()["characteristics"][0].clone()
+    };
+    let web = |path, id, field, value| async move {
+        loop {
+            let result = control_request(
+                app,
+                path,
+                ORIGIN,
+                json!({"id":id,"siid":2,"field":field,"value":value}),
+            )
+            .await;
+            if result.status() != StatusCode::CONFLICT {
+                assert_eq!(result.status(), StatusCode::NO_CONTENT);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    assert_eq!(put(observer, color, "ev", true).await.status, 204);
+    web("lights/write", "light", "color_temperature", json!(2000)).await;
+    web(
+        "air-conditioners/write",
+        "air-conditioner",
+        "target_temperature",
+        json!(45),
+    )
+    .await;
+    cloud.air_ambient_offset.store(-36, SeqCst);
+    let notification = events.recv().await.unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&notification.body).unwrap()["characteristics"][0],
+        json!({"aid":color.0,"iid":color.1,"value":400})
+    );
+    loop {
+        if read(target).await["value"] == 38.0 && read(ambient).await["value"] == 0.0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    for (pair, min, max, value) in [
+        (color, 154.0, 400.0, 400.0),
+        (target, 10.0, 38.0, 38.0),
+        (ambient, 0.0, 100.0, 0.0),
+        (sensor, 0.0, 100.0, 0.0),
+    ] {
+        let row = read(pair).await;
+        assert_eq!(row["minValue"].as_f64(), Some(min));
+        assert_eq!(row["maxValue"].as_f64(), Some(max));
+        assert_eq!(row["value"].as_f64(), Some(value));
+    }
+    let response = session
+        .request("GET", "/accessories", MEDIA, &[])
+        .await
+        .unwrap();
+    let catalog: Value = serde_json::from_slice(&response.body).unwrap();
+    let color_in_catalog = catalog["accessories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|device| device["aid"] == color.0)
+        .unwrap()["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|service| service["characteristics"].as_array().unwrap())
+        .find(|item| item["iid"] == color.1)
+        .unwrap();
+    assert_eq!(color_in_catalog["maxValue"], 400);
+    assert_eq!(color_in_catalog["value"], 400);
+    let snapshot = control_request(
+        app,
+        "air-conditioners/state",
+        ORIGIN,
+        json!({"id":"air-conditioner"}),
+    )
+    .await;
+    let climate = switch_json(snapshot).await["channels"][0]["climate"].clone();
+    assert_eq!(climate["temperature"], -8.0);
+    assert_eq!(climate["target"]["value"], 45.0);
+    web("lights/write", "light", "color_temperature", json!(2050)).await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(600), events.recv())
+            .await
+            .is_err()
+    );
+    assert_eq!(command(session, color, json!(401)).await, -70410);
+    assert_eq!(cloud.light_kelvin.load(SeqCst), 2050);
+    assert_eq!(command(session, color, json!(400)).await, 0);
+    assert_eq!(cloud.light_kelvin.load(SeqCst), 2500);
+    assert_eq!(command(session, target, json!(38)).await, 0);
+    assert_eq!(cloud.air_target_half_degrees.load(SeqCst), 76);
 }
 
 async fn wait_for_reconnect(session: &SecureSession) {
@@ -1180,6 +1310,15 @@ async fn scenario() {
     assert!(cloud.switch.load(SeqCst));
     assert_eq!(cloud.writes.load(SeqCst), 2);
     let controls = verify_controls(&graph, &session, &observer, &mut events, &cloud).await;
+    verify_range_limits(
+        &graph,
+        &session,
+        &observer,
+        &mut events,
+        &cloud,
+        &manage.router,
+    )
+    .await;
     cloud.offline.store(true, SeqCst);
     wait_status(&observer, switch, 207).await;
     verify_partial_read(&session, switch, humidity).await;

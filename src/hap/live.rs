@@ -20,7 +20,9 @@ use crate::{
 
 mod controls;
 
-use controls::{Encoding, SERVICE_IID};
+use controls::{
+    CURRENT_TEMPERATURE_MAX, CURRENT_TEMPERATURE_MIN, Encoding, HapLightLevel, SERVICE_IID,
+};
 pub(super) use controls::{HVAC_MODE_IID, HVAC_TEMP_IID, HVAC_UNITS_IID};
 
 const STALE: Duration = Duration::from_secs(30);
@@ -87,7 +89,10 @@ impl WriteTarget {
 
 impl Live {
     pub(super) async fn new(devices: Devices, store: &Store) -> Self {
-        let (layout, restored_fingerprint) = store.saved_catalog(devices.link().await);
+        let (mut layout, restored_fingerprint) = store.saved_catalog(devices.link().await);
+        for device in layout.values_mut() {
+            limit_capabilities(&mut device.capabilities, &mut device.controls);
+        }
         Self {
             devices,
             restored_fingerprint,
@@ -126,24 +131,24 @@ impl Live {
                     Kind::Switch => ("49", "25", "bool", json!({})),
                     Kind::Outlet => ("47", "25", "bool", json!({})),
                     Kind::Light => ("43", "25", "bool", json!({})),
-                    Kind::Temperature => ("8A", "11", "float", json!({"unit":"celsius","minValue":-100,"maxValue":100,"minStep":0.1})),
+                    Kind::Temperature => ("8A", "11", "float", json!({"unit":"celsius","minValue":CURRENT_TEMPERATURE_MIN,"maxValue":CURRENT_TEMPERATURE_MAX,"minStep":0.1})),
                     Kind::Humidity => ("82", "10", "float", json!({"unit":"percentage","minValue":0,"maxValue":100,"minStep":0.1})),
                 };
-                let value = state.observations.get(&cap.property).filter(|obs| obs.updated.elapsed() < STALE).map(|obs| &obs.value);
+                let value = state.value(&cap.property).and_then(|value| exposed_value(cap.role, value));
                 let mut characteristic = json!({"iid":base+1,"type":ty,"format":format,"perms":if cap.writable { vec!["pr","pw","ev"] } else { vec!["pr","ev"] }});
                 if let (Some(fields), Some(meta)) = (characteristic.as_object_mut(), meta.as_object()) { fields.extend(meta.clone()); }
-                if let Some(value) = value { characteristic["value"] = value.clone(); }
+                if let Some(value) = &value { characteristic["value"] = value.clone(); }
                 let mut chars = vec![characteristic];
                 if cap.kind == Kind::Outlet {
                     let mut in_use = json!({"iid":base+2,"type":"26","format":"bool","perms":["pr","ev"]});
-                    if let Some(value) = value { in_use["value"] = value.clone(); }
+                    if let Some(value) = value { in_use["value"] = value; }
                     chars.push(in_use);
                 }
                 if cap.kind == Kind::Light {
                     for adjustment in mapped.capabilities.iter().filter(|candidate| candidate.property.siid == cap.property.siid) {
-                        let Some(level) = adjustment.level else { continue; };
-                        let (min, max) = level.hap_range();
-                        let (ty, format, unit) = match level.role {
+                        let Some(level) = adjustment.level.and_then(HapLightLevel::new) else { continue; };
+                        let (min, max) = level.range();
+                        let (ty, format, unit) = match adjustment.role {
                             Role::Brightness => ("8", "int", Some("percentage")),
                             Role::ColorTemperature => ("CE", "uint32", None),
                             _ => continue,
@@ -187,6 +192,7 @@ impl Live {
                     bind(
                         &cap.property,
                         cap.level
+                            .and_then(HapLightLevel::new)
                             .map_or(Encoding::Scalar(cap.role), Encoding::LightLevel),
                         cap.kind == Kind::Light,
                     )
@@ -394,6 +400,7 @@ impl Live {
                     break;
                 }
                 let mut profile = catalogs[&device.urn].0.clone();
+                limit_capabilities(&mut profile.capabilities, &mut profile.controls);
                 profile.attach(&did);
                 if let Some(channel) = device.switch_channel {
                     profile
@@ -580,7 +587,12 @@ impl Live {
                 continue;
             }
             let value = if let Some((_, cap)) = &basic {
-                value.and_then(|val| cap.observe(val))
+                value.and_then(|value| match cap.level {
+                    Some(level) => {
+                        Encoding::LightLevel(HapLightLevel::new(level)?).observed(&value)
+                    }
+                    None => miot::normalize(cap.role, value),
+                })
             } else {
                 value
             };
@@ -598,7 +610,13 @@ impl Live {
             let Some((aid, cap)) = basic else {
                 continue;
             };
-            if previous.is_some_and(|val| val.value == value && val.updated.elapsed() < STALE) {
+            let Some(value) = exposed_value(cap.role, &value) else {
+                continue;
+            };
+            if previous.is_some_and(|prior| {
+                prior.updated.elapsed() < STALE
+                    && exposed_value(cap.role, &prior.value).as_ref() == Some(&value)
+            }) {
                 continue;
             }
             let _ = graph.changes.send(Change {
@@ -659,6 +677,26 @@ impl State {
                     .filter_map(move |item| Some(((aid, item.iid), item.value?)))
             })
             .collect()
+    }
+}
+
+fn exposed_value(role: Role, value: &Value) -> Option<Value> {
+    if role == Role::Temperature {
+        controls::current_temperature(value)
+    } else {
+        Some(value.clone())
+    }
+}
+
+fn limit_capabilities(capabilities: &mut Vec<Capability>, group: &mut Option<miot::ControlGroup>) {
+    capabilities.retain(|cap| {
+        cap.level
+            .is_none_or(|level| HapLightLevel::new(level).is_some())
+    });
+    if let Some(miot::ControlGroup::AirConditioner { limits, .. }) = group
+        && controls::target_range(*limits).is_none()
+    {
+        *group = None;
     }
 }
 
