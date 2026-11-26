@@ -435,7 +435,25 @@ async fn connection(socket: TcpStream, bridge: Arc<Bridge>, source: u64) -> io::
                         }
                         ("POST", "/pair-setup" | "/pair-verify") => Response::empty(400),
                         ("POST", "/pairings") => bridge.pairing.manage(session, &request.body).await,
-                        _ => Response::empty(404),
+                        _ => {
+                            let method = match request.method.as_str() {
+                                "GET" => "GET",
+                                "PUT" => "PUT",
+                                "POST" => "POST",
+                                _ => "other",
+                            };
+                            let route = match route {
+                                "/prepare" => "prepare",
+                                "/secure-message" => "secure-message",
+                                "/accessories" => "accessories",
+                                "/characteristics" => "characteristics",
+                                "/pairings" => "pairings",
+                                "/resource" => "resource",
+                                _ => "other",
+                            };
+                            tracing::debug!(session = source, method, route, "Unsupported verified HomeKit request");
+                            Response::empty(404)
+                        },
                     }
                 } else {
                     match (request.method.as_str(), route) {

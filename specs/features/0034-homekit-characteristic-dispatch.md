@@ -6,7 +6,11 @@
 
 The operator confirmed using the iPhone Home thermostat mode menu for Cool and Heat. Configuration revision 35 showed a reachable MT7 thermostat and generic Xiaomi write acknowledgements around both reported windows. Existing thermostat-specific logging counted zero value requests. Add request dispatch evidence that can identify which published characteristic received a write while retaining pairing and service IDs.
 
-Log value writes with their public HAP service and characteristic types, routing status and session sequence number. Log a bounded summary for subscription-only batches. A verified HTTP response log distinguishes reads from writes. The logs omit device IDs, instance IDs, names, raw requests and values.
+Log value writes with their public HAP service and characteristic types, routing status and session sequence number. Log a bounded summary for subscription-only batches. A verified HTTP response log distinguishes reads from writes. Verified unsupported requests classify the route as Prepare, Secure Message, a known HAP route or other. The logs omit device IDs, instance IDs, names, raw requests and values.
+
+## Operator follow-up
+
+The 12:36 local-time retest used the iPhone Home Cool mode menu. The verified controller fetched configuration revision 35 with all thermostat values available. Characteristic requests in the window contained reads and subscription changes. Value writes totaled zero. A signed provider read found the unit still powered off. Verified unsupported request logging covers requests outside the characteristic endpoint, including Prepare attempts.
 
 ## Verification
 
