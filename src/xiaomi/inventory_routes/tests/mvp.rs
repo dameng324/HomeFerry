@@ -56,6 +56,7 @@ struct Provider {
     include_compound: AtomicBool,
     include_room_devices: AtomicBool,
     include_appliances: AtomicBool,
+    omit_relay_parent: AtomicBool,
     appliance_operations: std::sync::Mutex<Vec<Value>>,
     room_values: std::sync::Mutex<BTreeMap<(String, u64, u64), Value>>,
     room_writes: std::sync::Mutex<Vec<(String, u64, u64, Value)>>,
@@ -84,6 +85,9 @@ async fn spec(
     assert!(headers.get(header::COOKIE).is_none());
     assert!(headers.get("x-client-appid").is_none());
     let ty = &params["type"];
+    if ty == appliances::MISSING_SPEC {
+        return Json(Value::Null);
+    }
     if let Some(response) = appliances::spec(ty) {
         return Json(response);
     }
@@ -200,7 +204,7 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
             } else if id == "air-conditioner" && state.include_climate_options.load(SeqCst) {
                 json!({"did":id,"name":name,"spec_type":CLIMATE_SPEC,"isOnline":true})
             } else { json!({"did":id,"name":name,"spec_type":urn(id),"isOnline":true}) }
-        }).chain(std::iter::once(json!({"did":"fixture-relay","name":"Parent relay","model":"lumi.ctrl_neutral2.v1","spec_type":RELAY_SPEC})))
+        }).chain((!state.omit_relay_parent.load(SeqCst)).then(|| json!({"did":"fixture-relay","name":"Parent relay","model":"lumi.ctrl_neutral2.v1","spec_type":RELAY_SPEC})))
             .chain(state.include_basic_light.load(SeqCst).then(|| json!({"did":"basic-light","name":"Basic light","spec_type":"urn:miot-spec-v2:device:light:0:basic-fixture:1"})))
             .chain(state.include_compound.load(SeqCst).then_some([("airer", AIRER_SPEC), ("bath-heater", BATH_SPEC)]).into_iter().flatten().map(|(id, urn)| json!({"did":id,"name":id,"spec_type":urn})))
             .chain(state.include_room_devices.load(SeqCst).then(room_devices::inventory).into_iter().flatten())

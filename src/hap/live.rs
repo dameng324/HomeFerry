@@ -7,7 +7,6 @@ use std::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, MissedTickBehavior};
-use url::Url;
 
 use super::{
     model::{Change, Graph, information},
@@ -26,9 +25,7 @@ use controls::{
 pub(super) use controls::{HVAC_MODE_IID, HVAC_TEMP_IID, HVAC_UNITS_IID};
 
 const STALE: Duration = Duration::from_secs(30);
-const RETRY_SPEC: Duration = Duration::from_secs(60);
 const INVENTORY_PERIOD: Duration = Duration::from_secs(180);
-const SPEC_CACHE: usize = 128;
 #[cfg(not(test))]
 const POLL: Duration = Duration::from_secs(5);
 #[cfg(test)]
@@ -97,10 +94,11 @@ impl WriteTarget {
 impl Live {
     pub(super) async fn new(devices: Devices, store: &Store) -> Self {
         let (mut layout, restored_fingerprint) = store.saved_catalog(devices.link().await);
-        layout.retain(|_, device| !miot::protected_outlet(None, Some(&device.urn)));
-        for device in layout.values_mut() {
+        layout.retain(|_, device| {
             limit_capabilities(&mut device.capabilities, &mut device.controls);
-        }
+            bridge_candidate(&device.urn)
+                && supports_primary(&device.urn, &device.capabilities, device.controls.as_ref())
+        });
         Self {
             devices,
             restored_fingerprint,
@@ -428,16 +426,7 @@ impl Live {
             .collect()))
     }
 
-    pub(super) async fn run(&self, graph: &Graph, store: &Arc<Store>, spec_url: &Url) {
-        let Ok(client) = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .timeout(Duration::from_secs(3))
-            .build()
-        else {
-            return;
-        };
-        let mut catalogs = BTreeMap::<String, (Profile, Instant)>::new();
+    pub(super) async fn run(&self, graph: &Graph, store: &Arc<Store>) {
         let mut layout_hash = self.restored_fingerprint;
         let mut next_inventory = Instant::now();
         let mut next_read = Instant::now();
@@ -464,41 +453,27 @@ impl Live {
             let Some(chosen) = self.devices.chosen().await else {
                 continue;
             };
+            let urns = chosen
+                .iter()
+                .map(|(_, device)| device.urn.as_str())
+                .collect();
+            let specs = self.devices.bridge_specs(urns).await;
             let mut mapped = Vec::new();
-            let mut resolving = false;
             for (did, device) in chosen {
-                if !miot::valid_urn(&device.urn) {
+                let Some(spec) = specs.get(&device.urn) else {
+                    let state = self.state.read().expect("HAP graph lock");
+                    mapped.extend(
+                        state
+                            .layout
+                            .values()
+                            .filter(|old| old.key == device.key && old.urn == device.urn)
+                            .cloned(),
+                    );
                     continue;
-                }
-                if catalogs
-                    .get(&device.urn)
-                    .is_none_or(|(_, until)| *until <= Instant::now())
+                };
+                if let Some(mut profile) = bridge_profile(&device.urn, spec, device.switch_channel)
                 {
-                    // Resolve at most one uncached spec per polling pass.
-                    let cached = catalogs.remove(&device.urn);
-                    if catalogs.len() >= SPEC_CACHE
-                        && let Some(key) = catalogs.keys().next().cloned()
-                    {
-                        catalogs.remove(&key);
-                    }
-                    let (caps, age) = match miot::spec(&client, spec_url, &device.urn).await {
-                        Ok(caps) => (caps, Duration::from_secs(86400)),
-                        Err(()) => (cached.map(|entry| entry.0).unwrap_or_default(), RETRY_SPEC),
-                    };
-                    catalogs.insert(device.urn.clone(), (caps, Instant::now() + age));
-                    // Retain the last announced topology during spec discovery.
-                    resolving = true;
-                    break;
-                }
-                let mut profile = catalogs[&device.urn].0.clone();
-                limit_capabilities(&mut profile.capabilities, &mut profile.controls);
-                profile.attach(&did);
-                if let Some(channel) = device.switch_channel {
-                    profile
-                        .capabilities
-                        .retain(|cap| cap.property.siid == channel && cap.property.piid == 1);
-                }
-                if !profile.capabilities.is_empty() || profile.controls.is_some() {
+                    profile.attach(&did);
                     let name = device
                         .name
                         .chars()
@@ -523,7 +498,7 @@ impl Live {
                     mapped.push(accessory);
                 }
             }
-            if !resolving && self.devices.link().await == link {
+            if self.devices.link().await == link {
                 self.publish(graph, store, mapped, link, &mut layout_hash)
                     .await;
             }
@@ -847,6 +822,111 @@ fn exposed_value(role: Role, value: &Value) -> Option<Value> {
         Role::Illuminance => value.as_f64().map(|lux| Value::from(lux.max(0.0001))),
         _ => Some(value.clone()),
     }
+}
+
+pub(crate) fn bridge_candidate(urn: &str) -> bool {
+    miot::valid_urn(urn)
+        && !miot::protected_outlet(None, Some(urn))
+        && matches!(
+            miot::device_type(urn),
+            Some(
+                "switch"
+                    | "outlet"
+                    | "power-strip"
+                    | "light"
+                    | "curtain"
+                    | "air-conditioner"
+                    | "airer"
+                    | "bath-heater"
+                    | "fan"
+                    | "air-purifier"
+                    | "temperature-sensor"
+                    | "humidity-sensor"
+                    | "temperature-humidity-sensor"
+                    | "magnet-sensor"
+                    | "occupancy-sensor"
+            )
+        )
+}
+
+fn supports_primary(
+    urn: &str,
+    capabilities: &[Capability],
+    control: Option<&miot::ControlGroup>,
+) -> bool {
+    use miot::ControlGroup;
+    let has = |kind| capabilities.iter().any(|cap| cap.kind == kind);
+    let has_power = |kind| {
+        capabilities
+            .iter()
+            .any(|cap| cap.kind == kind && cap.role == Role::Power)
+    };
+    match miot::device_type(urn) {
+        Some("switch") => has_power(Kind::Switch),
+        Some("outlet" | "power-strip") => has_power(Kind::Outlet),
+        Some("light" | "bath-heater") => has_power(Kind::Light),
+        Some("airer") => {
+            matches!(control, Some(ControlGroup::Airer { .. })) || has_power(Kind::Light)
+        }
+        Some("curtain") => matches!(control, Some(ControlGroup::Curtain { .. })),
+        Some("air-conditioner") => matches!(control, Some(ControlGroup::AirConditioner { .. })),
+        Some("fan") => matches!(control, Some(ControlGroup::Fan { .. })),
+        Some("air-purifier") => matches!(control, Some(ControlGroup::Purifier { .. })),
+        Some("temperature-sensor") => has(Kind::Temperature),
+        Some("humidity-sensor") => has(Kind::Humidity),
+        Some("temperature-humidity-sensor") => has(Kind::Temperature) || has(Kind::Humidity),
+        Some("magnet-sensor") => has(Kind::Contact),
+        Some("occupancy-sensor") => has(Kind::Occupancy),
+        _ => false,
+    }
+}
+
+pub(crate) fn bridge_profile(urn: &str, spec: &Profile, channel: Option<u16>) -> Option<Profile> {
+    if !bridge_candidate(urn) {
+        return None;
+    }
+    let mut profile = spec.clone();
+    limit_capabilities(&mut profile.capabilities, &mut profile.controls);
+    if let Some(channel) = channel {
+        profile
+            .capabilities
+            .retain(|cap| cap.property.siid == channel && cap.property.piid == 1);
+    }
+    supports_primary(urn, &profile.capabilities, profile.controls.as_ref()).then_some(profile)
+}
+
+pub(crate) fn describe_profile(profile: &Profile) -> BTreeSet<&'static str> {
+    use miot::ControlGroup;
+    let mut names = profile
+        .capabilities
+        .iter()
+        .map(|cap| match cap.role {
+            Role::Brightness => "brightness",
+            Role::ColorTemperature => "color_temperature",
+            _ => match cap.kind {
+                Kind::Switch => "switch",
+                Kind::Outlet => "outlet",
+                Kind::Light => "light",
+                Kind::Temperature => "temperature",
+                Kind::Humidity => "humidity",
+                Kind::Contact => "contact",
+                Kind::Occupancy => "occupancy",
+                Kind::Illuminance => "illuminance",
+                Kind::AirQuality => "air_quality",
+                Kind::Filter => "filter_life",
+            },
+        })
+        .collect::<BTreeSet<_>>();
+    if let Some(control) = &profile.controls {
+        names.insert(match control {
+            ControlGroup::Curtain { .. } => "curtain",
+            ControlGroup::Airer { .. } => "airer_lift",
+            ControlGroup::AirConditioner { .. } => "thermostat",
+            ControlGroup::Fan { .. } => "fan",
+            ControlGroup::Purifier { .. } => "air_purifier",
+        });
+    }
+    names
 }
 
 fn limit_capabilities(capabilities: &mut Vec<Capability>, group: &mut Option<miot::ControlGroup>) {

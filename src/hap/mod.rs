@@ -1,4 +1,5 @@
 mod live;
+pub(crate) use live::{bridge_candidate, bridge_profile, describe_profile};
 mod model;
 mod pairing;
 mod setup_qr;
@@ -227,12 +228,11 @@ pub(crate) async fn start(
         {
             return Err(io::Error::other("invalid Spec URL"));
         }
-        Some((devices, spec_url))
+        devices.set_bridge_spec_endpoint(spec_url);
+        Some(devices)
     } else {
         None
     };
-    let (devices, spec_url) =
-        remote.map_or((None, None), |(devices, url)| (Some(devices), Some(url)));
     let topology = Topology {
         switch_name: settings.switch_name,
         second_switch: settings.second_switch,
@@ -241,7 +241,7 @@ pub(crate) async fn start(
         firmware: env!("CARGO_PKG_VERSION").into(),
     };
     let store = Arc::new(Store::open(directory, topology.clone())?);
-    let live = if let Some(devices) = devices {
+    let live = if let Some(devices) = remote {
         Some(live::Live::new(devices, &store).await)
     } else {
         None
@@ -264,11 +264,11 @@ pub(crate) async fn start(
     };
     let (stop, signal) = oneshot::channel();
     let task = tokio::spawn(async move {
-        let worker = spec_url.map(|url| {
+        let worker = bridge.graph.live.is_some().then(|| {
             let bridge = bridge.clone();
             tokio::spawn(async move {
                 if let Some(live) = &bridge.graph.live {
-                    live.run(&bridge.graph, &bridge.store, &url).await;
+                    live.run(&bridge.graph, &bridge.store).await;
                 }
             })
         });

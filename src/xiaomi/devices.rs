@@ -17,7 +17,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::{Inner, TABLE, access, complete, inventory_routes, permit, rotate};
-use crate::{inventory, miot};
+use crate::{hap, inventory, miot};
+
+mod bridge_specs;
+pub(super) use bridge_specs::BridgeSpecs;
 
 #[derive(Clone)]
 pub(crate) struct Devices(pub(super) Arc<Inner>);
@@ -90,9 +93,40 @@ fn provider_property(
     })
 }
 
-fn selectable(device: &inventory::Device) -> bool {
-    device.spec_type.as_deref().is_some_and(miot::valid_urn)
-        && !miot::protected_outlet(device.model.as_deref(), device.spec_type.as_deref())
+fn bridge_candidate<'a>(
+    snapshot: &inventory::Snapshot,
+    device: &'a inventory::Device,
+) -> Option<(&'a str, Option<u16>)> {
+    let urn = device
+        .spec_type
+        .as_deref()
+        .filter(|urn| hap::bridge_candidate(urn))?;
+    let (_, channel) = relay_route(snapshot, device)?;
+    Some((urn, channel))
+}
+
+async fn bridge_capabilities(
+    inner: &Inner,
+    snapshot: &inventory::Snapshot,
+) -> BTreeMap<String, BTreeSet<&'static str>> {
+    let candidates = snapshot
+        .devices
+        .iter()
+        .filter_map(|device| {
+            let (urn, channel) = bridge_candidate(snapshot, device)?;
+            Some((device, urn, channel))
+        })
+        .collect::<Vec<_>>();
+    let urns = candidates.iter().map(|(_, urn, _)| *urn).collect();
+    let profiles = inner.bridge_specs.resolve_many(&inner.client, urns).await;
+    candidates
+        .into_iter()
+        .filter_map(|(device, urn, channel)| {
+            let spec = profiles.get(urn)?;
+            let profile = hap::bridge_profile(urn, spec, channel)?;
+            Some((device.id.clone(), hap::describe_profile(&profile)))
+        })
+        .collect()
 }
 
 pub(super) fn relay_route<'a>(
@@ -143,6 +177,7 @@ struct SelectionView {
     enabled: bool,
     selected: BTreeSet<String>,
     selectable: Vec<String>,
+    capabilities: BTreeMap<String, BTreeSet<&'static str>>,
     limit: usize,
 }
 
@@ -153,6 +188,7 @@ async fn read_selection(
         enabled: false,
         selected: BTreeSet::new(),
         selectable: Vec::new(),
+        capabilities: BTreeMap::new(),
         limit: miot::MAX_SELECTION,
     };
     if let Some(snapshot) = inventory_routes::snapshot(&inner).await
@@ -160,12 +196,8 @@ async fn read_selection(
     {
         result.enabled = true;
         result.selected = selection(&inner, &scope)?;
-        result.selectable = snapshot
-            .devices
-            .iter()
-            .filter(|device| selectable(device))
-            .map(|device| device.id.clone())
-            .collect();
+        result.capabilities = bridge_capabilities(&inner, &snapshot).await;
+        result.selectable = result.capabilities.keys().cloned().collect();
     }
     Ok(Json(result))
 }
@@ -190,15 +222,34 @@ async fn change_selection(inner: Arc<Inner>, change: Selection) -> Result<(), St
     if change.id.is_empty() || change.id.len() > 128 {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let snapshot = inventory_routes::snapshot(&inner)
+        .await
+        .ok_or(StatusCode::CONFLICT)?;
+    let scope = scope(&snapshot).ok_or(StatusCode::CONFLICT)?;
+    let id = change.id;
+    if change.selected {
+        let device = snapshot
+            .devices
+            .iter()
+            .find(|device| device.id == id)
+            .ok_or(StatusCode::BAD_REQUEST)?;
+        let (urn, channel) = bridge_candidate(&snapshot, device).ok_or(StatusCode::BAD_REQUEST)?;
+        let spec = inner
+            .bridge_specs
+            .resolve(&inner.client, urn)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if hap::bridge_profile(urn, &spec, channel).is_none() {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
     let operation = permit(&inner)?;
     complete(operation, async move {
-        let snapshot = inventory_routes::snapshot(&inner)
+        let current = inventory_routes::snapshot(&inner)
             .await
             .ok_or(StatusCode::CONFLICT)?;
-        let scope = scope(&snapshot).ok_or(StatusCode::CONFLICT)?;
-        let id = change.id;
-        if change.selected && !snapshot.devices.iter().any(|d| d.id == id && selectable(d)) {
-            return Err(StatusCode::BAD_REQUEST);
+        if !Arc::ptr_eq(&current, &snapshot) {
+            return Err(StatusCode::CONFLICT);
         }
         let mut selected = selection(&inner, &scope)?;
         if change.selected {
@@ -230,7 +281,7 @@ async fn change_selection(inner: Arc<Inner>, change: Selection) -> Result<(), St
     .await
 }
 
-pub(super) fn selection_buttons(
+pub(super) async fn selection_buttons(
     output: &mut String,
     inner: &Inner,
     snapshot: &inventory::Snapshot,
@@ -246,8 +297,9 @@ pub(super) fn selection_buttons(
         return;
     };
     output.push_str("<h2>HomeKit selection</h2><p>Only supported capabilities are exposed. Use the HAP listener's live mode to enable the bridge.</p><ul>");
+    let supported = bridge_capabilities(inner, snapshot).await;
     for device in &snapshot.devices {
-        if !selected.contains(&device.id) && !selectable(device) {
+        if !selected.contains(&device.id) && !supported.contains_key(&device.id) {
             continue;
         }
         selection_button(
@@ -278,6 +330,17 @@ fn selection_button(output: &mut String, id: &str, name: &str, selected: bool) {
 }
 
 impl Devices {
+    pub(crate) fn set_bridge_spec_endpoint(&self, endpoint: url::Url) {
+        self.0.bridge_specs.set_endpoint(endpoint);
+    }
+
+    pub(crate) async fn bridge_specs(
+        &self,
+        urns: BTreeSet<&str>,
+    ) -> BTreeMap<String, Arc<miot::Profile>> {
+        self.0.bridge_specs.resolve_many(&self.0.client, urns).await
+    }
+
     pub(crate) fn lift_acknowledgements(
         &self,
     ) -> tokio::sync::broadcast::Receiver<LiftAcknowledgement> {
@@ -315,16 +378,16 @@ impl Devices {
         let devices = snapshot
             .devices
             .iter()
-            .filter(|d| selected.contains(&d.id) && selectable(d))
+            .filter(|device| selected.contains(&device.id))
             .filter_map(|d| {
+                let (urn, switch_channel) = bridge_candidate(&snapshot, d)?;
                 Some((
                     d.id.clone(),
                     miot::Device {
                         key: format!("{scope}/{}", d.id),
                         name: d.name.clone(),
-                        urn: d.spec_type.clone()?,
-                        switch_channel: split_channel(&d.id, d.model.as_deref())
-                            .map(|(_, channel)| channel),
+                        urn: urn.to_owned(),
+                        switch_channel,
                     },
                 ))
             })
@@ -458,7 +521,9 @@ impl Devices {
             if device_key != format!("{scope}/{did}")
                 || !selection(&inner, &scope)?.contains(&did)
                 || !snapshot.devices.iter().any(|d| {
-                    d.id == did && selectable(d) && d.spec_type.as_deref() == Some(urn.as_str())
+                    d.id == did
+                        && bridge_candidate(&snapshot, d).is_some()
+                        && d.spec_type.as_deref() == Some(urn.as_str())
                 })
             {
                 return Err(StatusCode::CONFLICT);

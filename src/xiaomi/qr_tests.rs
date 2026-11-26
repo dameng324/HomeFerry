@@ -233,6 +233,11 @@ async fn standalone_qr_confirms_only_in_the_initiating_browser_and_bridges_after
             }),
         )
         .route("/pass/serviceLogin", get_route(renew_session))
+        .route("/spec", get_route(|| async {
+            Json(json!({"type":SPEC,"services":[{"iid":2,"type":"urn:miot-spec-v2:service:outlet:0","properties":[
+                {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]}
+            ]}]}))
+        }))
         .route(HOMES, axum::routing::post(cloud))
         .route(DEVICES, axum::routing::post(cloud))
         .route(READ, axum::routing::post(cloud))

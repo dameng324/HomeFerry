@@ -43,6 +43,7 @@ struct Inner {
     operation: Arc<Mutex<()>>,
     cloud: inventory::Cloud,
     controls: control_routes::Catalog,
+    bridge_specs: Arc<devices::BridgeSpecs>,
     lift_commands: tokio::sync::broadcast::Sender<LiftAcknowledgement>,
 }
 
@@ -112,6 +113,7 @@ fn assemble(
     let inner = Arc::new(Inner {
         qr_api,
         controls: control_routes::Catalog::new(cloud.control_spec_endpoint()),
+        bridge_specs: Arc::new(devices::BridgeSpecs::new(cloud.control_spec_endpoint())),
         lift_commands: tokio::sync::broadcast::channel(32).0,
         cloud,
         authority,

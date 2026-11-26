@@ -396,6 +396,10 @@ fn parse(body: &[u8], urn: &str) -> Result<Profile, ()> {
     })
 }
 
+pub(crate) fn device_type(urn: &str) -> Option<&str> {
+    name(urn, "device")
+}
+
 fn name<'a>(urn: &'a str, category: &str) -> Option<&'a str> {
     let mut parts = urn.strip_prefix("urn:miot-spec-v2:")?.split(':');
     if parts.next()? != category {

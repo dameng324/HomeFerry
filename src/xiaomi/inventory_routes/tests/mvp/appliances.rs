@@ -2,11 +2,20 @@ use super::*;
 
 const CURTAIN: &str = "urn:miot-spec-v2:device:curtain:0000A00C:lumi-hmcn01:1";
 const VACUUM: &str = "urn:miot-spec-v2:device:vacuum:0000A006:dreame-p2041:1";
+pub(super) const MISSING_SPEC: &str = "urn:miot-spec-v2:device:light:0:missing:1";
 
 pub(super) fn inventory() -> impl Iterator<Item = Value> {
-    [("fixture-curtain", CURTAIN), ("fixture-vacuum", VACUUM)]
-        .map(|(id, urn)| json!({"did":id,"name":id,"spec_type":urn}))
-        .into_iter()
+    [
+        ("fixture-curtain", CURTAIN),
+        ("fixture-vacuum", VACUUM),
+        ("fixture-missing-spec", MISSING_SPEC),
+        (
+            "fixture-lock",
+            "urn:miot-spec-v2:device:lock:0000A038:fixture:1",
+        ),
+    ]
+    .map(|(id, urn)| json!({"did":id,"name":id,"spec_type":urn}))
+    .into_iter()
 }
 
 pub(super) fn contains(did: &str) -> bool {
@@ -63,6 +72,7 @@ async fn dashboard_routes_curtain_and_appliance_commands_without_homekit() {
         call(app, "POST", REFRESH).await.status(),
         StatusCode::NO_CONTENT
     );
+    verify_bridge_eligibility(app, &provider_state).await;
     let read = || {
         control_request(
             app,
@@ -141,4 +151,82 @@ async fn dashboard_routes_curtain_and_appliance_commands_without_homekit() {
     );
     manage.drain().await.unwrap();
     provider_task.abort();
+}
+
+async fn verify_bridge_eligibility(app: &Router, cloud: &Provider) {
+    const SELECTION: &str = "/api/miot/inventory/selection";
+    let selection = || async { switch_json(call(app, "GET", SELECTION).await).await };
+    let choose = |id, selected| async move {
+        app.clone()
+            .oneshot(
+                Request::post(SELECTION)
+                    .header(header::HOST, HOST)
+                    .header(header::ORIGIN, ORIGIN)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"id":id,"selected":selected}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+    };
+    let initial = selection().await;
+    assert_eq!(
+        initial["capabilities"]["fixture-relay.s3"],
+        json!(["switch"])
+    );
+    for id in [
+        "fixture-lock",
+        "fixture-vacuum",
+        "fixture-curtain",
+        "protected",
+    ] {
+        assert!(
+            !initial["selectable"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(id))
+        );
+        assert_eq!(choose(id, true).await, StatusCode::BAD_REQUEST);
+    }
+    assert!(
+        !initial["selectable"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("fixture-missing-spec"))
+    );
+    assert_eq!(
+        choose("fixture-missing-spec", true).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(
+        choose("fixture-relay.s3", true).await,
+        StatusCode::NO_CONTENT
+    );
+    cloud.omit_relay_parent.store(true, SeqCst);
+    assert_eq!(
+        call(app, "POST", REFRESH).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let orphan = selection().await;
+    assert!(
+        orphan["selected"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("fixture-relay.s3"))
+    );
+    assert!(
+        !orphan["selectable"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("fixture-relay.s3"))
+    );
+    assert_eq!(
+        choose("fixture-relay.s3", true).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        choose("fixture-relay.s3", false).await,
+        StatusCode::NO_CONTENT
+    );
 }

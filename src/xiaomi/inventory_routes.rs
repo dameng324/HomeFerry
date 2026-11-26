@@ -80,14 +80,14 @@ pub(super) async fn snapshot(inner: &Inner) -> Option<Arc<inventory::Snapshot>> 
 }
 
 async fn page(State(inner): State<Arc<Inner>>) -> Html<String> {
-    Html(render(&data(&inner).await, &inner))
+    Html(render(&data(&inner).await, &inner).await)
 }
 
 async fn page_refresh(State(inner): State<Arc<Inner>>) -> Response {
     match synchronize(inner.clone()).await {
         Ok(()) => Redirect::to(VIEW).into_response(),
         Err(status) => {
-            let mut page = render(&data(&inner).await, &inner);
+            let mut page = render(&data(&inner).await, &inner).await;
             let _ = write!(
                 page,
                 "<p>Refresh request returned HTTP {}.</p>",
@@ -189,7 +189,7 @@ fn cloud_error(error: inventory::Error) -> (StatusCode, &'static str) {
     }
 }
 
-fn render(view: &View, inner: &Inner) -> String {
+async fn render(view: &View, inner: &Inner) -> String {
     let mut html = String::from(
         r#"<!doctype html><meta charset="utf-8"><title>HomeFerry Xiaomi inventory</title><h1>Xiaomi inventory</h1><p><a href="/api/miot/auth">Account authorization</a> · <a href="/api/miot/inventory">Inventory JSON</a></p><form method="post" action="/api/miot/inventory/view"><button>Refresh inventory</button></form>"#,
     );
@@ -273,7 +273,7 @@ fn render(view: &View, inner: &Inner) -> String {
         html.push_str("</td></tr>");
     }
     html.push_str("</tbody></table>");
-    super::devices::selection_buttons(&mut html, inner, snapshot);
+    super::devices::selection_buttons(&mut html, inner, snapshot).await;
     html
 }
 

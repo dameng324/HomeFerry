@@ -46,6 +46,7 @@ export interface Selection {
   enabled: boolean;
   selected: string[];
   selectable: string[];
+  capabilities: Record<string, string[]>;
   limit: number;
 }
 

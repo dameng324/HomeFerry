@@ -39,6 +39,13 @@ function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: Ton
   return <span className={`badge ${tone}`}><span aria-hidden="true" />{children}</span>;
 }
 
+const bridgeLabels: Record<string, string> = {
+  switch: '开关', outlet: '插座', light: '灯光', brightness: '亮度', color_temperature: '色温',
+  curtain: '窗帘开度', airer_lift: '晾衣架升降', thermostat: '空调温控', fan: '风扇', air_purifier: '净化器',
+  contact: '门窗开合', occupancy: '有人／无人', illuminance: '照度', temperature: '温度', humidity: '湿度',
+  air_quality: '空气质量', filter_life: '滤芯寿命',
+};
+
 function getPage(): Page { return pages.find(page => `#${page.id}` === window.location.hash)?.id ?? 'overview'; }
 
 function HomeKitPairing({ refreshStatus }: { refreshStatus: () => Promise<void> }) {
@@ -239,7 +246,9 @@ function App() {
     const power = control ? state : undefined;
     const powerLabel = power && power.channels > 1 ? `${device.name}的第一个通道电源` : `${device.name}电源`;
     const hasDetails = control || readings || appliance;
-    const bridgeTitle = selected ? '移出桥接' : '加入桥接';
+    const features = selection?.capabilities?.[device.id]?.map(key => bridgeLabels[key]).filter(Boolean);
+    const bridgeTitle = [selected ? '移出桥接' : '加入桥接', features?.join('、'), published && '桥接已发布']
+      .filter(Boolean).join(' · ');
     return <li key={device.id} className="device-card" data-card-state={hasDetails ? device.id : undefined}>
       {hasDetails && <button type="button" className="device-card-trigger"
         aria-label={`${control ? '控制' : appliance ? '查看设备' : '查看状态'} ${device.name}`}
@@ -248,7 +257,7 @@ function App() {
         <h4 className="device-card-title">{device.name}</h4>
         {(selected || selectable || published) && <div className="bridge-indicator">
           {(selected || selectable) && <button type="button" className="bridge-toggle" aria-label={`${device.name}的桥接选择`}
-            title={published ? `${bridgeTitle} · 桥接已发布` : bridgeTitle} aria-pressed={selected}
+            title={bridgeTitle} aria-pressed={selected}
             aria-busy={pending === device.id} disabled={Boolean(pending || pendingPower) || !canRefresh || !selection?.enabled}
             onClick={() => void act(device.id, () => api.select(device.id, !selected), selected ? '已保存移出操作。' : '已保存桥接选择。')}>
             <Icon name={selected ? 'minus' : 'plus'} size={18} />
@@ -311,7 +320,7 @@ function App() {
               {grouped.shared.length > 0 && <section className="device-room"><h2>直接共享<span className="room-count">{grouped.shared.length} 台</span></h2><ul className="device-card-grid">{grouped.shared.map(renderDevice)}</ul></section>}
               {grouped.unassigned.length > 0 && <section className="device-room"><h2>未分配家庭<span className="room-count">{grouped.unassigned.length} 台</span></h2><ul className="device-card-grid">{grouped.unassigned.map(renderDevice)}</ul></section>}
             </div> : <div className="empty-inline">没有匹配的设备。</div>}
-            <footer className="panel-footer">{grouped.count} 台设备 · {snapshot.region} · 更新于 {new Date(snapshot.fetched_at * 1000).toLocaleString('zh-CN')}<span>选择不代表该型号已通过真机验证。</span></footer>
+            <footer className="panel-footer">{grouped.count} 台设备 · {snapshot.region} · 更新于 {new Date(snapshot.fetched_at * 1000).toLocaleString('zh-CN')}<span>悬停桥接图标可查看 Apple 家庭功能。</span></footer>
           </section>}
         </>}
         {page === 'connection' && <>

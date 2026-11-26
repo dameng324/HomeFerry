@@ -6,7 +6,7 @@ For device integration, use the [Xiaomi MIoT device reference](xiaomi/device-cap
 
 ## Supported devices and capabilities
 
-The device's MIoT specification must expose the properties described below. A model can publish multiple services, such as an air conditioner with a separate humidity sensor. Selection records the requested device and the bridge publishes each recognized capability after loading the specification.
+The dashboard requires a publishable profile from the full MIoT model revision before it offers bridge selection. The selection route and HAP publisher apply the same projection. Controllable devices require a supported primary service. Supported sensor families can publish read-only services. A valid split relay requires its matching inventory parent and the selected relay property. The selection response lists the HomeKit capabilities for each eligible entry. A saved selection can be removed even when its profile is unavailable.
 
 | Device or capability | Recognized MIoT shape | Apple Home controls and readings |
 | --- | --- | --- |
@@ -32,13 +32,13 @@ The device's MIoT specification must expose the properties described below. A mo
 | Curtains and blinds | Motor-only curtains, blinds without the specified curtain service, tilt, stop commands, obstruction events and motor calibration |
 | Air conditioning | Dedicated Dry and Fan modes, fan speed, swing, humidity setpoint, vendor presets and direct compressor state |
 | Switches, lights and outlets | Stateless buttons, scene switches, RGB color, and energy and power metering |
-| Other devices | Dedicated control for other fan and purifier models, humidifiers, heaters, locks, cameras, robot vacuums and doorbells. Recognized temperature and humidity readings can still appear. |
+| Other devices | Door locks, cameras, robot vacuums, doorbells, humidifiers and unsupported appliance families are ineligible. For a supported device with a mapped primary service, qualifying temperature and humidity readings can appear alongside it. |
 | Protected outlet | The Aqara `lumi.plug.v1` is excluded from bridge selection, saved catalog restoration and command routing. |
 | Integrations | Generic MIoT Actions, MQTT updates, third-party overrides, local gateway and LAN control |
 
 The clothes airer uses one bridge selection and two HomeKit accessories. The lift retains the original accessory identity from the combined publication. The light obtains an independently persisted accessory identity. [Airer identity migration](../features/0037-airer-separate-homekit-accessories.md)
 
-Specs are requested by public URN, without account credentials or device IDs, from `https://miot-spec.org/miot-spec-v2/instance` by default. A trusted HTTPS endpoint can be configured with `spec_url`. The resolver bounds response size, timeout and number of cached entries. Resolution is incremental. Allow several polling cycles for newly selected models.
+Specs are requested by public URN, without account credentials or device IDs, from `https://miot-spec.org/miot-spec-v2/instance` by default. A trusted HTTPS endpoint can be configured with `spec_url`. The resolver bounds response size, concurrency, timeouts and cache size. The dashboard and live bridge share the resolver. If a specification is temporarily unavailable, the bridge can retain the existing matching published layout.
 
 ## Commands and state
 
