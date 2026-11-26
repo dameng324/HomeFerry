@@ -18,9 +18,8 @@ const paths = {
   arrow: 'M5 12h14m-6-6 6 6-6 6',
   refresh: 'M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5m-4 4a8 8 0 0 0 14 5l3-3m0 5v-5h-5',
   search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0zm-2 5 6 6',
-  plug: 'M9 3v5m6-5v5M7 8h10v4a5 5 0 0 1-10 0V8zm5 9v4',
-  light: 'M9 18h6m-5 3h4M8 12a6 6 0 1 1 8 0c-1 1-1 3-1 3H9s0-2-1-3z',
-  sensor: 'M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0zM12 13v6',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
   link: 'M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1m2 6a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1',
   close: 'm6 6 12 12M6 18 18 6',
 };
@@ -177,7 +176,7 @@ function App() {
   const publishedIds = useMemo(() => new Set(management?.hap?.published_devices), [management]);
   const canRefresh = account === 'authorized';
   const openDevice = page === 'devices' && canRefresh && openDeviceId !== null
-    ? snapshot?.devices.find(device => device.id === openDeviceId)
+    ? snapshot?.devices.find(device => device.id === openDeviceId && device.online !== false)
     : undefined;
   const openKind = openDevice && controlKind(openDevice);
   const openRoomKind = openDevice ? roomKind(openDevice.spec_type) : null;
@@ -188,15 +187,15 @@ function App() {
     openRoomKind || openApplianceKind ? openDevice?.id ?? null : null,
   );
   useEffect(() => {
-    if (page !== 'devices' || !canRefresh) setOpenDeviceId(null);
-  }, [page, canRefresh]);
+    if (!openDevice) setOpenDeviceId(null);
+  }, [openDevice]);
   const onRefresh = () => void act('inventory', api.refreshInventory, '设备清单已更新。');
   const grouped = useMemo(() => groupDevices(snapshot?.homes ?? [], snapshot?.devices ?? [], homeFilter, search, selectedOnly, selectedIds), [snapshot, homeFilter, search, selectedOnly, selectedIds]);
 
   async function setQuickPower(device: Device, value: boolean) {
     const current = devicePower.get(device.id);
     const kind = controlKind(device);
-    if (pendingPower || pending || !kind || !current || current.primary === null) return;
+    if (device.online === false || pendingPower || pending || !kind || !current || current.primary === null) return;
     const channel = current.primary;
     setPendingPower(device.id);
     setError('');
@@ -223,33 +222,48 @@ function App() {
   }
 
   function renderDevice(device: Device) {
+    if (device.online === false) {
+      return <li key={device.id} className="device-card" data-offline="true">
+        <h4 className="device-card-title">{device.name}</h4>
+        <span className="device-offline">离线</span>
+      </li>;
+    }
+
     const selected = selectedIds.has(device.id);
     const selectable = selectableIds.has(device.id);
+    const published = publishedIds.has(device.id);
     const control = canRefresh && controlKind(device);
     const readings = canRefresh && roomKind(device.spec_type);
     const appliance = canRefresh && applianceKind(device.spec_type);
     const state = devicePower.get(device.id);
     const power = control ? state : undefined;
     const powerLabel = power && power.channels > 1 ? `${device.name}的第一个通道电源` : `${device.name}电源`;
-    return <li key={device.id} className="device-card" data-published={publishedIds.has(device.id)} data-quick-power={control ? device.id : undefined} data-card-state={control || readings || appliance ? device.id : undefined}>
-      {(control || readings || appliance) && <button type="button" className="device-card-trigger" aria-label={`${control ? '控制' : appliance ? '查看设备' : '查看状态'} ${device.name}`} aria-haspopup="dialog" disabled={Boolean(pendingPower)} onClick={() => setOpenDeviceId(device.id)} />}
+    const hasDetails = control || readings || appliance;
+    const bridgeTitle = selected ? '移出桥接' : '加入桥接';
+    return <li key={device.id} className="device-card" data-card-state={hasDetails ? device.id : undefined}>
+      {hasDetails && <button type="button" className="device-card-trigger"
+        aria-label={`${control ? '控制' : appliance ? '查看设备' : '查看状态'} ${device.name}`}
+        aria-haspopup="dialog" disabled={Boolean(pendingPower || pending)} onClick={() => setOpenDeviceId(device.id)} />}
       <div className="device-card-heading">
-        <span className="tile"><Icon name={deviceIcon(device)} size={18} /></span>
-        <Badge tone={device.online ? 'positive' : 'neutral'}>{device.online === null ? '未知' : device.online ? '在线' : '离线'}</Badge>
+        <h4 className="device-card-title">{device.name}</h4>
+        {(selected || selectable || published) && <div className="bridge-indicator">
+          {(selected || selectable) && <button type="button" className="bridge-toggle" aria-label={`${device.name}的桥接选择`}
+            title={published ? `${bridgeTitle} · 桥接已发布` : bridgeTitle} aria-pressed={selected}
+            aria-busy={pending === device.id} disabled={Boolean(pending || pendingPower) || !canRefresh || !selection?.enabled}
+            onClick={() => void act(device.id, () => api.select(device.id, !selected), selected ? '已保存移出操作。' : '已保存桥接选择。')}>
+            <Icon name={selected ? 'minus' : 'plus'} size={18} />
+          </button>}
+          {published && <span className="bridge-publication" role="img" aria-label="桥接已发布" title="桥接已发布" />}
+        </div>}
       </div>
-      <div className="device-card-name"><strong>{device.name}</strong><small>{device.model || device.id}</small></div>
+      {device.online === null && <span className="device-offline">连接状态未知</span>}
       {control && <div className="device-card-power">
-        <PowerButton kind={control} label={powerLabel} on={power?.on ?? null} brightness={power?.brightness} kelvin={power?.color_temperature} busy={pendingPower === device.id} disabled={Boolean(pendingPower || pending)} change={value => void setQuickPower(device, value)} />
+        <PowerButton kind={control} label={powerLabel} on={power?.on ?? null} brightness={power?.brightness} kelvin={power?.color_temperature}
+          busy={pendingPower === device.id} disabled={Boolean(pendingPower || pending)} change={value => void setQuickPower(device, value)} />
         {power && power.channels > 1 && <small>通道 1</small>}
       </div>}
       {readings && <RoomReadings kind={readings} state={state?.room_state} />}
       {appliance && !readings && <ApplianceCardReadings state={state?.appliance} />}
-      <div className="device-card-footer">
-        {selected && <span className="device-publication">{publishedIds.has(device.id) ? '桥接已发布' : '尚未发布'}</span>}
-        <button type="button" className={selected ? 'button secondary small' : 'button primary small'} disabled={Boolean(pending) || !selection?.enabled || (!selected && !selectable)} aria-label={`${selected ? '移出桥接' : '加入桥接'}：${device.name}`} onClick={() => void act(device.id, () => api.select(device.id, !selected), selected ? '已保存移出操作。' : '已保存桥接选择。请查看卡片上的发布状态。')}>
-          {pending === device.id ? '保存中…' : selected ? '移出' : selectable ? '加入桥接' : '不可选择'}
-        </button>
-      </div>
     </li>;
   }
   const accountTone = account === 'authorized' ? 'positive' : 'neutral';
@@ -343,13 +357,6 @@ function Summary({ icon, title, value, note }: { icon: IconName; title: string; 
 
 function Empty({ icon, title, text, action }: { icon: IconName; title: string; text: string; action?: ReactNode }) {
   return <section className="panel empty"><span className="tile"><Icon name={icon} size={26} /></span><h2>{title}</h2><p>{text}</p>{action}</section>;
-}
-
-function deviceIcon(device: Device): IconName {
-  const type = device.spec_type?.split(':')[3] ?? '';
-  if (type === 'light') return 'light';
-  if (type.includes('sensor')) return 'sensor';
-  return 'plug';
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

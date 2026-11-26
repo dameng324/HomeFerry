@@ -128,16 +128,15 @@ export function PowerButton({ kind, label, on, busy, disabled, change, brightnes
     role={light ? undefined : 'switch'} aria-label={on === null ? `${label}，状态未知` : label}
     aria-checked={light ? undefined : on ?? false} aria-pressed={light ? on ?? undefined : undefined} aria-busy={busy}
     disabled={disabled || busy || on === null} onClick={() => change(!on)}>
-    {light
-      ? <span className="light-toggle-icon" style={on === true ? lightAppearance(brightness, kelvin) : undefined}>
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 17h6m-5 4h4M8 12a5 5 0 1 1 8 0c-1 1-1 3-1 3H9s0-2-1-3Z" />
-            {on === true && <path d="M3 10h2m14 0h2M5 4l1.5 1.5M19 4l-1.5 1.5M12 1v1.5" />}
-            {on === false && <path d="m4 3 16 16" />}
-          </svg>
-        </span>
-      : <span className="power-track" data-on={on === true} aria-hidden="true"><span /></span>}
-    <span>{busy ? '处理中…' : on === null ? '状态未知' : on ? '开' : '关'}</span>
+    {light ? (
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"
+        strokeLinecap="round" strokeLinejoin="round" style={on === true ? lightAppearance(brightness, kelvin) : undefined}>
+        <path d="M9 18h6m-5 3h4M8.5 13a5 5 0 1 1 7 0c-.85.8-1.2 1.6-1.2 2.5h-4.6c0-.9-.35-1.7-1.2-2.5Z" />
+      </svg>
+    ) : <>
+      <span className="power-track" data-on={on === true} aria-hidden="true"><span /></span>
+      <span>{busy ? '处理中…' : on === null ? '状态未知' : on ? '开' : '关'}</span>
+    </>}
   </button>;
 }
 

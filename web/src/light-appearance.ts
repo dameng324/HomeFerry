@@ -13,9 +13,7 @@ export function lightAppearance(brightness?: number | null, kelvin?: number | nu
   const lower = tints[Math.max(0, upperIndex - 1)];
   const fraction = upper === lower ? 0 : (temperature - lower.kelvin) / (upper.kelvin - lower.kelvin);
   const tint = lower.rgb.map((channel, index) => channel + fraction * (upper.rgb[index] - channel));
-  const blend = (base: number, weight: number) => `rgb(${tint.map(channel => Math.round(base + weight * (channel - base))).join(', ')})`;
-  return {
-    color: blend(73, 0.4 + 0.6 * level),
-    backgroundColor: blend(250, 0.07 + 0.13 * level),
-  };
+  const weight = 0.4 + 0.6 * level;
+  const stroke = tint.map(channel => Math.round(73 + weight * (channel - 73)));
+  return { color: `rgb(${stroke.join(', ')})` };
 }

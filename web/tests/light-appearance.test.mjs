@@ -24,11 +24,15 @@ test('light appearance reflects the warm to cool transition and intensity', () =
   assert.deepEqual(lightAppearance(null, null), lightAppearance(70, 3500));
 });
 
-test('light icon stays legible against its tint across supported observations', () => {
-  for (let brightness = 0; brightness <= 100; brightness += 5) {
-    for (let kelvin = 1000; kelvin <= 10000; kelvin += 50) {
-      const { color, backgroundColor } = lightAppearance(brightness, kelvin);
-      assert.ok((luminance(backgroundColor) + 0.05) / (luminance(color) + 0.05) >= 3);
+test('borderless light icon stays legible on the card and hover background', () => {
+  const backgrounds = ['rgb(255, 255, 255)', 'rgb(238, 244, 242)'];
+  for (const background of backgrounds) {
+    const contrast = color => (luminance(background) + 0.05) / (luminance(color) + 0.05);
+    assert.ok(contrast('rgb(123, 133, 143)') >= 3);
+    for (let brightness = 0; brightness <= 100; brightness += 5) {
+      for (let kelvin = 1000; kelvin <= 10000; kelvin += 50) {
+        assert.ok(contrast(lightAppearance(brightness, kelvin).color) >= 3);
+      }
     }
   }
 });
