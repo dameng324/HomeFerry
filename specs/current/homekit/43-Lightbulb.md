@@ -14,6 +14,8 @@ HAP service UUID `00000043-0000-1000-8000-0026BB765291`. Published with optional
 
 The public `yeelink.light.ceiling1` example uses MIoT service `2`. Read `(2,1)`, `(2,2)` and `(2,4)` on Xiaomi. Check HAP Lightbulb service IID `132`, with On at `133`, Brightness at `145` and ColorTemperature at `147`. The spec's `2700..6500 K` yields `154..370` mireds. A write of `250` maps to `4000 K`. A grouped write can include On, Brightness and ColorTemperature for the same light service. HomeFerry applies an explicit power-on before the adjustments and an explicit power-off after them. A partial provider failure leaves acknowledged changes visible and returns an error for the failed and unattempted items. Brightness `0` is an adjustment that may quantize to the provider's minimum. Send On `false` to request power-off.
 
+Apple's public R1 and Open Source ADK reference lists `50..400` mirek (`2500..20000 K`). The verified `2700..6500 K` Yeelight ranges fit entirely within it. A warmer endpoint below `2500 K` would exceed `400` mirek. [Range comparison](../../features/0031-xiaomi-property-event-feasibility.md#temperature-and-light-ranges)
+
 For color-capable lights, the HAP catalog also defines `Hue` (`13`, float, `0..360°`, step `1`, `pr,pw,ev`) and `Saturation` (`2F`, float, `0..100%`, step `1`, `pr,pw,ev`). Check whether a new device offers hue and saturation, packed RGB, color temperature or a switchable color mode before mapping them. [Xiaomi light properties](../xiaomi/0000A001-light.md)
 
 ## Optional HAP characteristics

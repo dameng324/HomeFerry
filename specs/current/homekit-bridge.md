@@ -26,7 +26,7 @@ The Rust workspace suite exercises authenticated HAP requests with an independen
 
 ## Protocol and storage
 
-The [public specification and ADK audit](../features/0030-light-toggle-hap-audit.md#hap-ip-review) records the verified behavior and remaining compatibility choices.
+The [public specification and ADK audit](../features/0030-light-toggle-hap-audit.md#hap-ip-review) records the verified behavior and remaining compatibility choices. HAP event coalescing is deferred. [Range comparison and decision](../features/0031-xiaomi-property-event-feasibility.md#temperature-and-light-ranges)
 
 - Bridge accessory `1` publishes HAP Protocol Information and the Version characteristic.
 - **Refresh Apple Home** increments the persisted configuration number and republishes mDNS. **Clear pairings** is a separate confirmed action that revokes all HomeKit controller pairings for this bridge and allows QR setup again.

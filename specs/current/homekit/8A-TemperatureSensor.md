@@ -8,11 +8,13 @@ HAP service UUID `0000008A-0000-1000-8000-0026BB765291`. Published for qualifyin
 
 | Characteristic | Type | Format | Permissions | Metadata or valid values |
 | --- | --- | --- | --- | --- |
-| CurrentTemperature | `11` | `float` | `pr,ev` | min `-270`, max `100`, step `0.1`, unit `celsius` |
+| CurrentTemperature | `11` | `float` | `pr,ev` | HAP-python catalog `−270..100 °C`, step `0.1`. |
 
 ## Mapping notes
 
-HomeFerry publishes CurrentTemperature as a read-only float in Celsius with metadata `−100..100`, step `0.1`. It can publish an ambient reading both here and on the same accessory’s Thermostat. The optional Name and status characteristics in the catalog require separate evidence if added.
+HomeFerry publishes CurrentTemperature as a read-only float in Celsius with metadata `−100..100`, step `0.1`. Apple's public R1 and Open Source ADK list `0..100 °C`. HomeFerry retains below-freezing observations, which some Xiaomi models declare. [Range comparison](../../features/0031-xiaomi-property-event-feasibility.md#temperature-and-light-ranges)
+
+It can publish an ambient reading both here and on the same accessory’s Thermostat. The optional Name and status characteristics in the catalog require separate evidence if added.
 
 ## Optional HAP characteristics
 

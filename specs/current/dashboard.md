@@ -26,7 +26,7 @@ Switch dialogs show relay power, channel names and declared modes. Light dialogs
 
 The air conditioner dialog puts the setpoint in the center, with step buttons and an **Apply temperature** action. Room temperature and humidity appear when declared. The mode buttons show Off and the model's native operating modes, which can include Cool, Heat, Dry, Fan and Auto. The Off button writes Boolean power even on models that also declare an Off mode code. Selecting a mode powers on the unit first when necessary. Fan speed and each swing axis appear when the model declares them. The dialog rereads the provider state after a write so it can show the result of partial success. [Air conditioner capabilities](xiaomi/0000A004-air-conditioner.md)
 
-The dashboard refreshes power for up to 24 visible device cards in one request. An unavailable power value disables the toggle until a current value is read. The dialog can refresh all of its channel values. Device control uses the active Xiaomi account and inventory and works with the bridge disabled or with a device outside its selection.
+The dashboard refreshes power for up to 24 visible device cards in one request. The QR account session uses HTTP polling for these reads. Provider event subscriptions require a separate verified source. [Xiaomi property event feasibility](../features/0031-xiaomi-property-event-feasibility.md) An unavailable power value disables the toggle until a current value is read. The dialog can refresh all of its channel values. Device control uses the active Xiaomi account and inventory and works with the bridge disabled or with a device outside its selection.
 
 ## HTTP contract
 
