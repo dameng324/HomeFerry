@@ -12,4 +12,6 @@ Validate the workflow and the Linux image, including its embedded dashboard and 
 
 The workflow passed actionlint. The Linux AMD64 image built locally and served `/healthz`, the dashboard, JavaScript and CSS from a read-only container. Compose resolved both the local build tag and a configured Docker Hub image reference. Windows formatting, strict Clippy, 50 Rust tests and nine web tests passed.
 
+The [`v0.1.0` tag run](https://github.com/dameng324/HomeFerry/actions/runs/45792883612) also built the image and passed the smoke test on GitHub. Publishing stopped at the OIDC configuration check. The separate Linux Rust run found a fixture using the existing temporary directory rather than a private child directory. The fixture now creates its state in a private child directory.
+
 The `dameng324` Docker Hub namespace is a personal account. Docker Hub image push through OIDC requires an eligible organization, a repository-scoped connection and the corresponding GitHub Actions variables.

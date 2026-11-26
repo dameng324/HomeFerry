@@ -65,7 +65,11 @@ async fn dashboard_routes_curtain_and_appliance_commands_without_homekit() {
         .with_state(provider_state.clone());
     let provider_task = tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
     let directory = tempfile::tempdir().unwrap();
-    let manage = fixture_management(&root, directory.path(), Duration::from_secs(3));
+    let manage = fixture_management(
+        &root,
+        &directory.path().join("state"),
+        Duration::from_secs(3),
+    );
     seed(&manage).await;
     let app = &manage.router;
     assert_eq!(
