@@ -23,6 +23,8 @@ Supply the password in the deployment environment or replace the placeholder wit
 
 For the default loopback setup, use `http://127.0.0.1:8080/` on the host or create an SSH tunnel with `ssh -N -L 8080:127.0.0.1:8080 user@linux-host`. If you change `HOMEFERRY_PORT`, use the configured port in the URL and at both ends of the tunnel. The Docker health check uses the configured address and port. It expects an authentication challenge when login is enabled.
 
+If the dashboard URL is unreachable, inspect `docker compose logs homeferry`, confirm the configured bind address belongs to the host, and check the configured management TCP port at the firewall. If the dashboard opens but the iPhone cannot discover the bridge, check that the iPhone is on the same LAN as `HOMEFERRY_HAP_ADDRESS`, the Compose file uses host networking, and multicast and the HAP port are allowed. [Platform and network compatibility](compatibility.md#platforms-and-network)
+
 ### Environment settings
 
 Set variables under `services.homeferry.environment` in `compose.yml`. The file lists the defaults and explains each option in comments. The native executable reads the same settings from its environment.

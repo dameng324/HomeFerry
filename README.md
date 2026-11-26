@@ -40,17 +40,19 @@ Open `http://127.0.0.1:8080/`, choose **Connections**, and scan the Xiaomi QR co
 
 ### Linux with Docker Compose
 
-Download [`compose.yml`](compose.yml) to a Linux AMD64 host. Run `ip -4 addr` on the Docker host and set `HOMEFERRY_HAP_ADDRESS` to the private IPv4 address on the LAN interface used by Apple Home. Set `HOMEFERRY_HAP_PORT` if you need a different HomeKit TCP port (default `51826`). The loopback dashboard uses `HOMEFERRY_PORT` (default `8080`). Docker creates a persistent volume for private state, including the generated pairing code. [Environment settings](spec/current/deployment.md#environment-settings)
+### Headless NAS such as flyNAS
 
-The GHCR image requires package access. If Docker is not signed in, run `docker login ghcr.io` with your GitHub username and a classic personal access token with `read:packages` as the password.
+1. Save [compose.yml](compose.yml) on the NAS. Find its LAN IPv4 address with `ip -4 addr`. In the Compose environment, set both `HOMEFERRY_HAP_ADDRESS` and `HOMEFERRY_BIND_IP` to that address. Set `HOMEFERRY_ADMIN_USER` and `HOMEFERRY_ADMIN_PASSWORD`. Keep the named state volume in the file.
+2. On the NAS, sign in to GHCR with a GitHub account that can read the package and a classic personal access token with `read:packages`.
 
-```sh
-docker compose up -d --pull always --wait
-```
+   ```sh
+   docker login ghcr.io
+   docker compose up -d --pull always --wait
+   ```
 
-Open `http://127.0.0.1:8080/` on the Linux host. For a headless NAS, set `HOMEFERRY_BIND_IP` to its LAN IPv4 address and set `HOMEFERRY_ADMIN_USER` and `HOMEFERRY_ADMIN_PASSWORD` in Compose. Open `http://NAS_IP:8080/` on your computer and sign in. The dashboard uses plain HTTP in both modes. Keep direct access on a trusted LAN. [NAS dashboard access](spec/current/deployment.md#nas-dashboard-access)
+3. From a computer on the same trusted LAN, open `http://NAS_IP:8080/` and sign in with your dashboard account. Check the running version in the sidebar or run `docker compose logs homeferry`. Follow **首次桥接** (First bridge setup) on the overview. If the page is unreachable, check the assigned LAN address, `HOMEFERRY_BIND_IP`, the dashboard port and firewall settings. [NAS troubleshooting](spec/current/deployment.md#nas-dashboard-access)
 
-Scan the Xiaomi sign-in QR code under **Connections**, select accessories under **Devices**, then use **Connections → Apple Home Bridge → Show pairing QR code** to add the bridge in Apple Home. Run the same Compose command to update. Keep the volume across updates. [Docker deployment](spec/current/deployment.md)
+For Linux systems with a local browser, keep the default loopback dashboard and open `http://127.0.0.1:8080/`. The management listener uses HTTP. See the compatibility matrix for platform, network and device evidence. [Deployment settings](spec/current/deployment.md#environment-settings) · [Compatibility](spec/current/compatibility.md)
 
 ## Device support
 

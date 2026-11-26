@@ -1,10 +1,10 @@
 # NAS quick start and compatibility matrix
 
-**Status** Draft
+**Status** Implemented
 
 **Drafted** 2026-11-26
 
-**Approval** Pending review.
+**Approval** On 2026-11-26, the operator approved this scope. The first matrix covers native Windows and Linux AMD64 Compose, with separate evidence for flyNAS, Docker Desktop and physical Apple Home.
 
 ## Problem and scope
 
@@ -19,8 +19,7 @@ A first-time NAS operator needs to know which Compose settings apply, how to rea
 
 ## Open decisions
 
-- Decide where to publish the compatibility matrix so it remains discoverable and linked to the current contract.
-- Select the platforms for the first documentation pass and the device models that have useful physical test evidence.
+The matrix is linked from the project quick start and the current contract index. Its initial model examples use model-specific evidence already recorded in the repository.
 
 ## Acceptance criteria
 
@@ -30,4 +29,4 @@ A first-time NAS operator needs to know which Compose settings apply, how to rea
 
 ## Verification
 
-Pending implementation. Verify the instructions from a fresh NAS deployment and check compatibility entries against their linked evidence.
+A fresh local Linux AMD64 Compose project reached the dashboard on the configured host address from a second container. The smoke test signed in with a fixture administrator and verified the running version through both the status API and startup log. The project used host networking and a new state volume. Physical flyNAS and Apple Home walkthroughs remain pending. [Compatibility matrix](../../current/compatibility.md)

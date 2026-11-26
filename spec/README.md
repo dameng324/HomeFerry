@@ -1,6 +1,6 @@
 # HomeFerry specifications
 
-Start with the [current contract index](current/README.md). Read the relevant contract, then the feature for the change you are working on. The [feature index](features/README.md) provides dated specifications and a lookup for the original feature numbers. The [product drafts](features/README.md#product-drafts) list the proposed improvements in priority order.
+Start with the [current contract index](current/README.md). Read the relevant contract, then the feature for the change you are working on. The [feature index](features/README.md) provides dated specifications and a lookup for the original feature numbers. The [product improvements](features/README.md#product-improvements) are listed in priority order.
 
 | Location | Purpose |
 | --- | --- |

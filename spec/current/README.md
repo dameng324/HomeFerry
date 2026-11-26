@@ -6,6 +6,7 @@ These pages describe HomeFerry's implemented behavior and verification boundarie
 | --- | --- |
 | Service | [Overview](overview.md) covers runtime defaults, shutdown, and the liveness endpoint. |
 | Deployment | [Deployment](deployment.md) covers Windows, Docker Compose, NAS access, previews, releases and backups. |
+| Compatibility | [Compatibility matrix](compatibility.md) covers platforms, network conditions and model-level evidence. |
 | Xiaomi account | [Authorization](authentication.md) covers QR sign-in, verification and renewal. |
 | Xiaomi inventory | [Discovery](device-discovery.md) covers account and room scoping, snapshots and refresh. |
 | Dashboard | [Dashboard](dashboard.md) covers administrator login, browsing, device controls and HTTP routes. |
