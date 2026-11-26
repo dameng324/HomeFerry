@@ -16,6 +16,10 @@ A successful `PUT /prepare` accepts a numeric `pid` and a positive TTL in millis
 - Exercise a timed thermostat startup against the signed synthetic Xiaomi provider. Verify power, mode and readback.
 - Deploy on Windows with the existing HomeKit pairing and capture a successful iPhone mode change.
 
+## iPhone acceptance
+
+At 12:47 local time, the paired iPhone sent a successful Prepare request followed by a timed Thermostat TargetHeatingCoolingState write. Xiaomi acknowledged all three planned commands and HomeFerry returned HAP success. The same session then executed timed setpoint and mode writes successfully. Acceptance retained its pairing and controller configuration revision 36.
+
 ## Automated verification
 
 The paired conformance tests cover the HAP-NodeJS `prepare write request`, `rejects a prepare write request with the ttl %s`, and `clears a pending timed write when the connection closes` cases. The signed-session fixture executes timed thermostat mode and setpoint writes from Off. All 46 Rust tests, formatting, strict Clippy and the locked Windows release build passed.
