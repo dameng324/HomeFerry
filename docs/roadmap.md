@@ -1,6 +1,6 @@
 # MVP Design and Roadmap
 
-This document describes intended design. The implemented behavior is defined in the [current specs](../specs/current/overview.md).
+This document describes intended design. The implemented behavior is defined in the [current specs](../spec/current/README.md).
 
 ## System boundaries
 

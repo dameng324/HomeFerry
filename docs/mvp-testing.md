@@ -1,13 +1,13 @@
 # MVP Acceptance Test
 
-Use this checklist for an end-to-end acceptance run with a Xiaomi account, physical devices, and an iPhone on the Windows host's LAN. The Windows acceptance instance has completed QR sign-in, inventory discovery, iPhone pairing and light control. [Standalone onboarding](../specs/features/0009-xiaomi-zero-config.md)
+Use this checklist for an end-to-end acceptance run with a Xiaomi account, physical devices, and an iPhone on the Windows host's LAN. The Windows acceptance instance has completed QR sign-in, inventory discovery, iPhone pairing and light control. [Standalone onboarding](../spec/features/2026-11-26-xiaomi-zero-config/spec.md)
 
 ## Before starting
 
-- Use the [native Windows build](../README.md#run-on-windows). Node.js is required to build the frontend; it is not required to run the resulting executable. Linux Docker Compose is optional deployment documentation.
-- Select a nonessential device from each available supported type. Check its capabilities against the current support table. [Xiaomi devices in Apple Home](../specs/current/xiaomi-homekit.md)
-- Use default QR sign-in. Match the region in the Xiaomi Home app. [Xiaomi account authorization](../specs/current/authentication.md)
-- Configure HAP on the Windows computer's LAN address using [HAP settings](../specs/current/homekit-bridge.md). Set `"live": true`, `"advertise": true` and the trusted LAN IPv4 address. Use a dedicated state directory and private setup code. Use a test Apple Home if possible.
+- Use the [native Windows build](../README.md#windows). Node.js is required to build the frontend; it is not required to run the resulting executable. Linux Docker Compose is optional deployment documentation.
+- Select a nonessential device from each available supported type. Check its capabilities against the current support table. [Xiaomi devices in Apple Home](../spec/current/xiaomi-homekit.md)
+- Use default QR sign-in. Match the region in the Xiaomi Home app. [Xiaomi account authorization](../spec/current/authentication.md)
+- Configure HAP on the Windows computer's LAN address using [HAP settings](../spec/current/homekit-bridge.md). Set `"live": true`, `"advertise": true` and the trusted LAN IPv4 address. Use a dedicated state directory and private setup code. Use a test Apple Home if possible.
 
 ## Single end-to-end pass
 

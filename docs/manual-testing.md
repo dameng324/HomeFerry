@@ -6,7 +6,7 @@ Real account and iPhone acceptance is pending an approved Xiaomi connection. Do 
 
 - Note the operation, time and the dashboard's diagnostic ID if one is shown. For iPhone-only failures, include the iOS version and whether discovery, PIN entry, pairing, control or reconnection failed.
 - Open `data\logs\` from the process's working directory, or use the `logs` subdirectory of `HOMEFERRY_STATE_DIR`. Select the UTC-date log for the event. To find one request, search for its displayed ID. Without an ID, use the timestamp and nearby HAP or Xiaomi events.
-- Review and share only the relevant lines. Keep sign-in QR images, setup codes, account credentials, databases and config files private. For log settings and retention limits, see [Diagnostics](../specs/current/diagnostics.md).
+- Review and share only the relevant lines. Keep sign-in QR images, setup codes, account credentials, databases and config files private. For log settings and retention limits, see [Diagnostics](../spec/current/diagnostics.md).
 
 ## Windows network checks
 

@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> · <a href="#device-support">Devices</a> · <a href="specs/current/homekit-bridge.md">HomeKit setup</a> · <a href="specs/current/deployment.md">Deployment</a>
+  <a href="#quick-start">Quick start</a> · <a href="#device-support">Devices</a> · <a href="spec/current/homekit-bridge.md">HomeKit setup</a> · <a href="spec/current/deployment.md">Deployment</a>
 </p>
 
 ## What HomeFerry does
@@ -36,11 +36,11 @@ npm run build --prefix web
 cargo run --locked --release
 ```
 
-Open `http://127.0.0.1:8080/`, choose **Connections**, and scan the Xiaomi QR code. Open **Devices** to refresh the list and select accessories. Set up the HAP listener and private setup code to pair the bridge with Apple Home. The release executable embeds the dashboard and runs on its own. [HomeKit setup](specs/current/homekit-bridge.md)
+Open `http://127.0.0.1:8080/`, choose **Connections**, and scan the Xiaomi QR code. Open **Devices** to refresh the list and select accessories. Set up the HAP listener and private setup code to pair the bridge with Apple Home. The release executable embeds the dashboard and runs on its own. [HomeKit setup](spec/current/homekit-bridge.md)
 
 ### Linux with Docker Compose
 
-Download [`compose.yml`](compose.yml) to a Linux AMD64 host. Run `ip -4 addr` on the Docker host and set `HOMEFERRY_HAP_ADDRESS` to the private IPv4 address on the LAN interface used by Apple Home. Set `HOMEFERRY_HAP_PORT` if you need a different HomeKit TCP port (default `51826`). The loopback dashboard uses `HOMEFERRY_PORT` (default `8080`). Docker creates a persistent volume for private state, including the generated pairing code. [Environment settings](specs/current/deployment.md#environment-settings)
+Download [`compose.yml`](compose.yml) to a Linux AMD64 host. Run `ip -4 addr` on the Docker host and set `HOMEFERRY_HAP_ADDRESS` to the private IPv4 address on the LAN interface used by Apple Home. Set `HOMEFERRY_HAP_PORT` if you need a different HomeKit TCP port (default `51826`). The loopback dashboard uses `HOMEFERRY_PORT` (default `8080`). Docker creates a persistent volume for private state, including the generated pairing code. [Environment settings](spec/current/deployment.md#environment-settings)
 
 The GHCR image requires package access. If Docker is not signed in, run `docker login ghcr.io` with your GitHub username and a classic personal access token with `read:packages` as the password.
 
@@ -48,9 +48,9 @@ The GHCR image requires package access. If Docker is not signed in, run `docker 
 docker compose up -d --pull always --wait
 ```
 
-Open `http://127.0.0.1:8080/` on the Linux host. For a headless NAS, set `HOMEFERRY_BIND_IP` to its LAN IPv4 address and set `HOMEFERRY_ADMIN_USER` and `HOMEFERRY_ADMIN_PASSWORD` in Compose. Open `http://NAS_IP:8080/` on your computer and sign in. The dashboard uses plain HTTP in both modes. Keep direct access on a trusted LAN. [NAS dashboard access](specs/current/deployment.md#nas-dashboard-access)
+Open `http://127.0.0.1:8080/` on the Linux host. For a headless NAS, set `HOMEFERRY_BIND_IP` to its LAN IPv4 address and set `HOMEFERRY_ADMIN_USER` and `HOMEFERRY_ADMIN_PASSWORD` in Compose. Open `http://NAS_IP:8080/` on your computer and sign in. The dashboard uses plain HTTP in both modes. Keep direct access on a trusted LAN. [NAS dashboard access](spec/current/deployment.md#nas-dashboard-access)
 
-Scan the Xiaomi sign-in QR code under **Connections**, select accessories under **Devices**, then use **Connections → Apple Home Bridge → Show pairing QR code** to add the bridge in Apple Home. Run the same Compose command to update. Keep the volume across updates. [Docker deployment](specs/current/deployment.md)
+Scan the Xiaomi sign-in QR code under **Connections**, select accessories under **Devices**, then use **Connections → Apple Home Bridge → Show pairing QR code** to add the bridge in Apple Home. Run the same Compose command to update. Keep the volume across updates. [Docker deployment](spec/current/deployment.md)
 
 ## Device support
 
@@ -62,7 +62,7 @@ Scan the Xiaomi sign-in QR code under **Connections**, select accessories under 
 | P8 fan and M2 purifier | Discrete speed and swing, purifier modes, air quality and filter life |
 | M1 Super airer and Viomi V1 bath heater | Separate airer lift and light accessories, and bath heater lighting |
 
-The dashboard also covers model-specific appliance features such as vacuum docking, TV and speaker volume, and laundry settings. Check the mapping contract for supported model revisions and the controls each integration exposes. [HomeKit device support](specs/current/xiaomi-homekit.md) · [Dashboard controls](specs/current/dashboard.md)
+The dashboard also covers model-specific appliance features such as vacuum docking, TV and speaker volume, and laundry settings. Check the mapping contract for supported model revisions and the controls each integration exposes. [HomeKit device support](spec/current/xiaomi-homekit.md) · [Dashboard controls](spec/current/dashboard.md)
 
 ## Development
 
@@ -77,6 +77,6 @@ cargo test --locked --workspace
 cargo build --locked --release
 ```
 
-See the specs and acceptance checklist for live device and controller verification. Git version tags trigger the Linux image workflow. [Specs](specs/current/overview.md) · [Acceptance checklist](docs/mvp-testing.md) · [Container releases](specs/current/deployment.md#container-releases)
+See the specs and acceptance checklist for live device and controller verification. Git version tags trigger the Linux image workflow. [Specifications](spec/README.md) · [Acceptance checklist](docs/mvp-testing.md) · [Container releases](spec/current/deployment.md#container-releases)
 
 HomeFerry is released under the [MIT license](LICENSE).

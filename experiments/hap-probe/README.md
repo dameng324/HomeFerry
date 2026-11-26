@@ -18,4 +18,4 @@ The independent Rust client's pairing attempt returned `Accessory(2)` on Windows
 cargo test --locked --manifest-path experiments/hap-probe/Cargo.toml independent_controller_can_pair_over_loopback -- --ignored
 ```
 
-That failure applies only to the pinned upstream combination in this experiment. The [native HomeFerry bridge](../../specs/current/homekit-bridge.md) passed independent software testing for pairing, reconnect, topology publication, writes and mDNS. Apple Home hardware acceptance is pending. The [research record](../../docs/upstream-research.md) explains the candidate library decisions.
+That failure applies only to the pinned upstream combination in this experiment. The [native HomeFerry bridge](../../spec/current/homekit-bridge.md) passed independent software testing for pairing, reconnect, topology publication, writes and mDNS. Apple Home hardware acceptance is pending. The [research record](../../spec/research/upstream-research.md) explains the candidate library decisions.
