@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -9,7 +9,8 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use tokio::time::Instant;
+use tokio::{sync::watch, task::JoinHandle, time::Instant};
+use tracing::Instrument;
 
 use super::{COOKIE, Credentials, Inner, complete, equal, nonce, permit, save, set_cookie};
 use crate::{
@@ -17,10 +18,42 @@ use crate::{
     private,
 };
 
+const DASHBOARD_WAIT: Duration = Duration::from_secs(8);
+
+type PollResult = Result<Option<mi_account::Session>, mi_account::Error>;
+
+struct UpstreamPoll {
+    result: watch::Receiver<Option<PollResult>>,
+    task: JoinHandle<()>,
+}
+
+impl UpstreamPoll {
+    fn start(inner: &Inner, challenge: Arc<Challenge>, remaining: Duration) -> Self {
+        let (sender, result) = watch::channel(None);
+        let api = inner.qr_api.clone();
+        let client = inner.client.clone();
+        let task = tokio::spawn(
+            async move {
+                let reply = api.poll(&client, &challenge, remaining).await;
+                let _ = sender.send(Some(reply));
+            }
+            .in_current_span(),
+        );
+        Self { result, task }
+    }
+}
+
+impl Drop for UpstreamPoll {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
 pub(super) struct Pending {
     browser: zeroize::Zeroizing<String>,
     deadline: Instant,
     challenge: Arc<Challenge>,
+    poll: Option<UpstreamPoll>,
 }
 impl Pending {
     fn active(&self) -> bool {
@@ -74,6 +107,7 @@ async fn start(
         browser,
         deadline: Instant::now() + ttl,
         challenge: Arc::new(challenge),
+        poll: None,
     });
     tracing::info!(region = input.region.code(), "Xiaomi QR challenge issued");
     Ok(response)
@@ -101,22 +135,38 @@ async fn image(
 
 async fn poll(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Result<Response, StatusCode> {
     let operation = permit(&inner)?;
-    let (challenge, deadline) = {
-        let account = inner.account.lock().await;
+    let mut result = {
+        let mut account = inner.account.lock().await;
         let pending = account
             .qr
-            .as_ref()
+            .as_mut()
             .filter(|pending| pending.visible_to(&headers))
             .ok_or(StatusCode::GONE)?;
-        (Arc::clone(&pending.challenge), pending.deadline)
-    };
-    let accepted = complete(operation, async move {
-        let api = &inner.qr_api;
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = pending.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(StatusCode::GONE);
         }
-        match api.poll(&inner.client, &challenge, remaining).await {
+        pending
+            .poll
+            .get_or_insert_with(|| {
+                UpstreamPoll::start(&inner, Arc::clone(&pending.challenge), remaining)
+            })
+            .result
+            .clone()
+    };
+    let finished = tokio::time::timeout(DASHBOARD_WAIT, result.wait_for(Option::is_some))
+        .await
+        .map(|result| result.ok().and_then(|reply| reply.clone()));
+    let reply = match finished {
+        Ok(Some(reply)) => reply,
+        Ok(None) => {
+            finish_poll(&inner, false).await;
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        Err(_) => return Ok(Json(json!({"status":"authorizing"})).into_response()),
+    };
+    let accepted = complete(operation, async move {
+        match reply {
             Ok(Some(session)) => {
                 let link = private::random().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
                 save(&inner, Some(credentials(session, link))).await?;
@@ -124,16 +174,22 @@ async fn poll(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Result<Res
                 tracing::info!("Xiaomi QR-confirmed session saved");
                 Ok(true)
             }
-            Ok(None) => Ok(false),
+            Ok(None) => {
+                finish_poll(&inner, false).await;
+                Ok(false)
+            }
             Err(error) => {
-                if matches!(
-                    error,
-                    mi_account::Error::Denied
-                        | mi_account::Error::VerificationRequired
-                        | mi_account::Error::InvalidResponse
-                ) {
-                    inner.account.lock().await.qr = None;
-                }
+                finish_poll(
+                    &inner,
+                    matches!(
+                        error,
+                        mi_account::Error::Denied
+                            | mi_account::Error::VerificationRequired
+                            | mi_account::Error::InvalidResponse
+                            | mi_account::Error::RateLimited
+                    ),
+                )
+                .await;
                 Err(failure("poll", error))
             }
         }
@@ -145,6 +201,15 @@ async fn poll(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Result<Res
         set_cookie(&mut response, "", 0)?;
     }
     Ok(response)
+}
+
+async fn finish_poll(inner: &Inner, clear_challenge: bool) {
+    let mut account = inner.account.lock().await;
+    if clear_challenge {
+        account.qr = None;
+    } else if let Some(pending) = &mut account.qr {
+        pending.poll = None;
+    }
 }
 
 pub(super) async fn renew(inner: &Inner) -> Result<(), StatusCode> {

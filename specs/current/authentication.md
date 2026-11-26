@@ -8,10 +8,12 @@ Open **Connections** in the local dashboard and choose the region configured in 
 | --- | --- |
 | `POST /api/miot/auth/qr/start` | Creates a QR challenge for the requested region and sets an HttpOnly browser cookie. |
 | `GET /api/miot/auth/qr/image` | Serves a no-store PNG to the browser that initiated the active challenge. |
-| `POST /api/miot/auth/qr/poll` | Waits up to eight seconds and reports `authorizing` or `authorized`. A missing, expired or unmatched challenge returns `410`. |
+| `POST /api/miot/auth/qr/poll` | Waits up to eight seconds and reports `authorizing` or `authorized`. HomeFerry keeps the upstream wait open across requests until it receives a result or the QR expires. A missing, expired or unmatched challenge returns `410`. |
 | `GET /api/miot/auth/status` | Reports `disconnected`, `authorizing` or `authorized`. |
 | `POST /api/miot/auth/refresh` | Renews a saved session. |
 | `POST /api/miot/auth/unlink` | Removes local credentials and cancels pending approval. |
+
+A rejected QR approval returns `401`. An additional verification requirement returns `403`, and rate limiting returns `429`. The dashboard displays the reason in the QR sign-in flow. Logs include the upstream step and its numeric status when available. HomeFerry omits QR URLs, raw replies and service tokens from logs.
 
 HomeFerry stores the session and account link in `HOMEFERRY_STATE_DIR/xiaomi-session.redb`. Renewal preserves the account link. An invalid renewal requires another scan. The bridge can renew a session after a read or inventory request is rejected. Unlink leaves provider-side authorization management to Xiaomi. Keep the state directory and its backups private.
 

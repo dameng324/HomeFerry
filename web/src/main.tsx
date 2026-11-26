@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, explain, HttpError, type AccountStatus, type Device, type Inventory, type Management, type Selection, type Region } from './api';
+import { api, explain, explainXiaomiQr, HttpError, type AccountStatus, type Device, type Inventory, type Management, type Selection, type Region } from './api';
 import { groupDevices } from './device-groups';
 import { controlKind, DeviceDialog, PowerButton, controlError, powerUnconfirmed, useDevicePower } from './device-controls';
 import { confirmPower } from './power-confirmation';
@@ -117,7 +117,7 @@ function XiaomiQr({ challenge }: { challenge: number }) {
   return <div className="qr-card">
     {error ? <p role="alert">{error}</p> : image ? <>
       <img width="240" height="240" alt="小米账号扫码登录二维码" src={image} />
-      <p role="status">等待在手机上扫码确认…</p>
+      <p role="status">请在手机上扫码并确认。小米返回授权结果后，此页面会自动更新。</p>
     </> : <p role="status">正在加载二维码…</p>}
   </div>;
 }
@@ -188,7 +188,7 @@ function App({ signOut }: { signOut?: () => void }) {
         if (controller.signal.aborted) return;
         if (cause instanceof HttpError && cause.status === 409) { timer = window.setTimeout(check, 1500); return; }
         setPollStopped(true);
-        setError(explain(cause));
+        setError(explainXiaomiQr(cause));
         setRequestId(cause instanceof HttpError ? cause.requestId : null);
         await reload().catch(() => undefined);
       }
@@ -197,11 +197,11 @@ function App({ signOut }: { signOut?: () => void }) {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [account, challenge, pending, pollStopped, reload]);
 
-  async function act(key: string, work: () => Promise<unknown>, success: string) {
+  async function act(key: string, work: () => Promise<unknown>, success: string, describeError = explain) {
     if (pending) return;
     setPending(key); setError(''); setRequestId(null); setNotice('');
     try { await work(); await reload(); setNotice(success); }
-    catch (cause) { setError(explain(cause)); setRequestId(cause instanceof HttpError ? cause.requestId : null); await reload().catch(() => undefined); }
+    catch (cause) { setError(describeError(cause)); setRequestId(cause instanceof HttpError ? cause.requestId : null); await reload().catch(() => undefined); }
     finally { setPending(null); }
   }
 
@@ -362,7 +362,7 @@ function App({ signOut }: { signOut?: () => void }) {
               </div>
               <div className="card-actions"><button className="button primary" disabled={!management || Boolean(pending) || account === 'authorized'} onClick={() => void act('qr', async () => {
                 await api.beginQr(region); setChallenge(value => value + 1); setPollStopped(false);
-              }, '已获取二维码，请在手机上确认。')}>{pending === 'qr' ? '正在获取…' : qrVisible ? '更新二维码' : '扫码连接米家'}</button>
+              }, '已获取二维码，请在手机上确认。', explainXiaomiQr)}>{pending === 'qr' ? '正在获取…' : qrVisible ? '更新二维码' : '扫码连接米家'}</button>
               <button className="button secondary" disabled={Boolean(pending) || account !== 'authorized'} onClick={() => void act('account', api.refreshAccount, '米家授权已刷新。')}>刷新授权</button>
               <button className="button danger" disabled={Boolean(pending) || !account || account === 'disconnected'} onClick={() => { if (window.confirm('解除本地米家连接并清除当前清单？')) void act('unlink', api.unlink, '已解除本地账号连接。'); }}>解除连接</button></div>
             </section>

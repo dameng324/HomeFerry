@@ -94,7 +94,7 @@ struct Status {
 
 async fn status(State(config): State<Settings>) -> Json<Status> {
     Json(Status {
-        version: env!("CARGO_PKG_VERSION"),
+        version: crate::VERSION,
         requires_login: config.requires_login,
         hap: config.hap.and_then(|reader| reader.status()),
     })

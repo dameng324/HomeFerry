@@ -44,6 +44,10 @@ If HomeFerry cannot bind a listener, the error includes the listener name and IP
 
 To build from a checkout, run `docker build -t homeferry:local .`, set `image: homeferry:local` in `compose.yml`, and use `docker compose up -d --wait`.
 
+### Local preview images
+
+BuildKit retains npm downloads, Cargo dependencies, and architecture-specific release build artifacts on the selected builder. The first build populates its caches. Use the same Docker context and builder for later previews to reuse them. To identify a preview, pass `--build-arg HOMEFERRY_BUILD_VERSION=0.1.5-preview.1` and tag the image with a unique preview tag. The startup log and dashboard show the preview version. The preview label does not change the bridge firmware version.
+
 ### Upgrade an existing bind mount
 
 Stop the old deployment with `docker compose down` from its project directory and back up `data/state`. In the new `compose.yml`, replace `homeferry-state:/state` with `./data/state:/state`, remove the top-level `volumes` section, and add `user: "1000:1000"` under the `homeferry` service, using the numeric UID and GID that own `data/state`. Set `HOMEFERRY_HAP_ADDRESS` to the LAN address before starting the new file from the same directory. The Xiaomi session, HomeKit identity and existing pairings stay in that bind mount. The dashboard offers a generated setup code when the bridge is unpaired. Transfer any custom HomeKit settings to the corresponding environment variables or keep the existing JSON configuration when updating the image. [Advanced HAP settings](homekit-bridge.md#advanced-settings)

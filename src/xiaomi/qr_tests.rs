@@ -196,6 +196,78 @@ async fn json_body(response: Response) -> Value {
 }
 
 #[tokio::test]
+async fn dashboard_timeout_reuses_the_in_flight_xiaomi_poll() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin: Url = format!("http://{}/", listener.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let polls = Arc::new(AtomicUsize::new(0));
+    let approval = Arc::new(tokio::sync::Notify::new());
+    let upstream = Router::new()
+        .route(
+            "/longPolling/loginUrl",
+            get_route(|| async { Json(json!({"code":0,"qr":"/image","lp":"/poll","timeout":30})) }),
+        )
+        .route("/image", get_route(|| async { PNG }))
+        .route(
+            "/poll",
+            get_route({
+                let polls = Arc::clone(&polls);
+                let approval = Arc::clone(&approval);
+                move || async move {
+                    if polls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        return StatusCode::FORBIDDEN.into_response();
+                    }
+                    approval.notified().await;
+                    Json(json!({"code":0,"userId":42,"ssecurity":SECURITY,"location":"/sts"}))
+                        .into_response()
+                }
+            }),
+        )
+        .route(
+            "/sts",
+            get_route(|| async { [(header::SET_COOKIE, "serviceToken=fixture-initial")] }),
+        );
+    let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    let temp = tempfile::tempdir().unwrap();
+    let management = assemble(
+        inventory::Cloud::session_fixture(origin.clone()),
+        mi_account::AccountApi::fixture(origin),
+        Site::loopback(PORT),
+        &temp.path().join("private"),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let app = &management.router;
+    let cookie = |response: &Response| {
+        response.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    let rejected = browser(app, "POST", QR_START, "", r#"{"region":"cn"}"#).await;
+    let denied = browser(app, "POST", QR_POLL, &cookie(&rejected), "").await;
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    assert!(to_bytes(denied.into_body(), 1024).await.unwrap().is_empty());
+    assert_status(app, "disconnected").await;
+    let start = browser(app, "POST", QR_START, "", r#"{"region":"cn"}"#).await;
+    let cookie = cookie(&start);
+    let first = browser(app, "POST", QR_POLL, &cookie, "").await;
+    assert_eq!(json_body(first).await, json!({"status":"authorizing"}));
+    assert_eq!(polls.load(Ordering::SeqCst), 2);
+    assert_eq!(post(app, QR_POLL).await.status(), StatusCode::GONE);
+    approval.notify_one();
+    let second = browser(app, "POST", QR_POLL, &cookie, "").await;
+    assert_eq!(json_body(second).await, json!({"status":"authorized"}));
+    assert_eq!(polls.load(Ordering::SeqCst), 2);
+    assert_status(app, "authorized").await;
+    server.abort();
+}
+
+#[tokio::test]
 async fn standalone_qr_confirms_only_in_the_initiating_browser_and_bridges_after_renewal() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let fixture = Arc::new(Fixture::default());

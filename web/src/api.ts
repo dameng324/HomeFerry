@@ -194,6 +194,15 @@ export const api = {
   }),
 };
 
+export function explainXiaomiQr(error: unknown): string {
+  if (error instanceof HttpError) {
+    if (error.status === 401) return '小米账号服务拒绝了本次扫码授权。请在手机端查看登录或安全提示，再重新获取二维码。';
+    if (error.status === 403) return '扫码授权需要确认访问权限。请检查小米 App 是否要求完成账号安全验证。';
+    if (error.status === 429) return '小米暂时限制了扫码请求，请稍后再生成二维码。';
+  }
+  return explain(error);
+}
+
 export function explain(error: unknown): string {
   if (!(error instanceof HttpError)) return '无法连接 HomeFerry，请确认服务仍在运行。';
   switch (error.status) {

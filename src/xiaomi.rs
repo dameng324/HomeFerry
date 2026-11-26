@@ -74,6 +74,7 @@ impl Management {
                     "Xiaomi operation shutdown deadline exceeded",
                 )
             })?;
+        self.devices.0.account.lock().await.qr = None;
         Ok(())
     }
 }

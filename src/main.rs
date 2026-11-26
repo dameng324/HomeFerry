@@ -23,6 +23,11 @@ use std::{
 
 use tokio::{net::TcpListener, signal};
 
+const VERSION: &str = match option_env!("HOMEFERRY_BUILD_VERSION") {
+    Some(version) if !version.is_empty() => version,
+    _ => env!("CARGO_PKG_VERSION"),
+};
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let directory =
@@ -31,7 +36,7 @@ async fn main() -> ExitCode {
         Ok(logging) => logging,
         Err(error) => return report_failure(&*error),
     };
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), "HomeFerry starting");
+    tracing::info!(version = VERSION, "HomeFerry starting");
     match run(&directory).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => report_failure(&error),

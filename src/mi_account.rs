@@ -151,6 +151,11 @@ impl AccountApi {
         }
         let meta: Start = parse(&raw)?;
         if meta.code != 0 {
+            tracing::warn!(
+                upstream_step = "qr_start",
+                provider_code = meta.code,
+                "Xiaomi rejected QR creation"
+            );
             return Err(Error::Denied);
         }
         let qr = self.target(meta.qr.as_deref(), Target::Qr)?;
@@ -177,7 +182,7 @@ impl AccountApi {
     ) -> Result<Option<Session>, Error> {
         let response = client
             .get(challenge.poll.clone())
-            .timeout(remaining.min(Duration::from_secs(8)))
+            .timeout(remaining)
             .header(
                 header::COOKIE,
                 format!("deviceId={}; uLocale=zh_CN", challenge.device),
@@ -190,14 +195,26 @@ impl AccountApi {
             Err(_) => return Err(Error::Transport),
         };
         let (payload, header_security, location, header_uid, header_pass) =
-            ticket(response).await?;
+            ticket(response, "qr_poll").await?;
         if payload.verification() {
+            tracing::warn!(
+                upstream_step = "qr_poll",
+                provider_code = payload.code,
+                "Xiaomi requires additional verification"
+            );
             return Err(Error::VerificationRequired);
         }
         match payload.code {
             0 => (),
             70016..=70021 => return Ok(None),
-            _ => return Err(Error::Denied),
+            code => {
+                tracing::warn!(
+                    upstream_step = "qr_poll",
+                    provider_code = code,
+                    "Xiaomi rejected QR approval"
+                );
+                return Err(Error::Denied);
+            }
         }
         let security = payload
             .ssecurity
@@ -263,7 +280,8 @@ impl AccountApi {
             .send()
             .await
             .map_err(|_| Error::Transport)?;
-        let (payload, header_security, location, _, _) = ticket(response).await?;
+        let (payload, header_security, location, _, _) =
+            ticket(response, "session_renewal").await?;
         if payload.verification() {
             return Err(Error::VerificationRequired);
         }
@@ -302,6 +320,7 @@ impl AccountApi {
             .await
             .map_err(|_| Error::Transport)?;
         if !response.status().is_success() && !response.status().is_redirection() {
+            report_http_failure("ticket_exchange", response.status());
             classify(response.status())?;
         }
         for item in response.headers().get_all(header::SET_COOKIE) {
@@ -421,7 +440,10 @@ type RawTicket = (
     Option<String>,
     Option<String>,
 );
-async fn ticket(response: Response) -> Result<RawTicket, Error> {
+async fn ticket(response: Response, step: &'static str) -> Result<RawTicket, Error> {
+    if response.status() != StatusCode::OK {
+        report_http_failure(step, response.status());
+    }
     let get = |name: &str| {
         response
             .headers()
@@ -454,6 +476,14 @@ async fn ticket(response: Response) -> Result<RawTicket, Error> {
 fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {
     serde_json::from_slice(bytes.strip_prefix(b"&&&START&&&").unwrap_or(bytes))
         .map_err(|_| Error::InvalidResponse)
+}
+
+fn report_http_failure(step: &'static str, status: StatusCode) {
+    tracing::warn!(
+        upstream_step = step,
+        upstream_status = status.as_u16(),
+        "Xiaomi account request failed"
+    );
 }
 
 fn classify(status: StatusCode) -> Result<(), Error> {
