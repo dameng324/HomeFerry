@@ -4,7 +4,7 @@
 
 | Priority | Feature | Status |
 | --- | --- | --- |
-| P0 | [First bridge setup wizard](2026-11-26-first-bridge-setup/spec.md) | Draft |
+| P0 | [First bridge setup wizard](2026-11-26-first-bridge-setup/spec.md) | Implemented |
 | P0 | [Actionable bridge status and diagnostics](2026-11-26-actionable-bridge-diagnostics/spec.md) | Draft |
 | P1 | [Device bridge eligibility and preview](2026-11-26-device-bridge-eligibility/spec.md) | Draft |
 | P1 | [Bridge backup, restore and reauthorization](2026-11-26-bridge-recovery/spec.md) | Draft |

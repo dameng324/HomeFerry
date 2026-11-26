@@ -1,10 +1,10 @@
 # First bridge setup wizard
 
-**Status** Draft
+**Status** Implemented
 
 **Drafted** 2026-11-26
 
-**Approval** Pending review.
+**Approval** On 2026-11-26, the operator approved sequential implementation of the product proposals. The wizard uses one verified recommendation and links to the device list for another choice. The QR instructions ask the operator to open the dashboard on a second screen when using the pairing phone.
 
 ## Problem and scope
 
@@ -19,8 +19,7 @@ A new operator moves between the overview, connection settings and device list t
 
 ## Open decisions
 
-- Choose whether the guided device picker shows one recommendation or a short list filtered by room.
-- Decide how to offer troubleshooting for pairing from a phone on the same screen that displays the QR.
+The first version offers one recommendation and links to the device list for another choice. A second screen can display the QR for the pairing phone.
 
 ## Acceptance criteria
 
@@ -29,4 +28,4 @@ A new operator moves between the overview, connection settings and device list t
 
 ## Verification
 
-Pending implementation. The criteria distinguish dashboard state, a controller reading the catalog and a physical device responding to a command.
+The frontend suite passed 12 tests and the TypeScript and Vite build succeeded. The setup fixtures cover reload, eligibility, publication, pairing and controller catalog reads. The [current dashboard contract](../../current/dashboard.md#first-bridge-setup) describes the delivered flow. The end-to-end NAS and physical Apple Home check remains pending.

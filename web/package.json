@@ -6,7 +6,7 @@
   "engines": { "node": ">=22.12" },
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/device-groups.test.mjs tests/light-appearance.test.mjs tests/power-confirmation.test.mjs tests/room-state.test.mjs tests/admin-session.test.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "build": "npm run check && vite build"
   },
   "dependencies": {

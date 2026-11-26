@@ -8,6 +8,7 @@ import { roomKind } from './room-state';
 import { ApplianceCardReadings, RoomDeviceDialog, RoomReadings } from './room-readings';
 import { applianceKind } from './appliance-state';
 import { LoginGate } from './login-gate';
+import { setupProgress } from './setup-progress';
 import './style.css';
 
 const paths = {
@@ -49,8 +50,8 @@ const bridgeLabels: Record<string, string> = {
 
 function getPage(): Page { return pages.find(page => `#${page.id}` === window.location.hash)?.id ?? 'overview'; }
 
-function HomeKitPairing({ refreshStatus }: { refreshStatus: () => Promise<void> }) {
-  const [open, setOpen] = useState(false);
+function HomeKitPairing({ refreshStatus, initiallyOpen = false }: { refreshStatus: () => Promise<void>; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
   const [source, setSource] = useState('');
   const [failure, setFailure] = useState<{ message: string; id: string | null } | null>(null);
 
@@ -181,8 +182,22 @@ function App({ signOut }: { signOut?: () => void }) {
         const result = await api.pollQr(controller.signal);
         if (controller.signal.aborted) return;
         if (result.status === 'authorized') {
-          setAccount('authorized'); setNotice('小米账号已扫码连接。接下来可以刷新设备清单。');
-          await reload();
+          setAccount('authorized');
+          setPending('inventory');
+          setNotice('米家已连接，正在加载设备。');
+          try {
+            await api.refreshInventory();
+            setNotice('米家设备已加载。');
+          } catch (cause) {
+            setNotice('');
+            if (!(cause instanceof HttpError && cause.status === 409)) {
+              setError(explain(cause));
+              setRequestId(cause instanceof HttpError ? cause.requestId : null);
+            }
+          } finally {
+            await reload().catch(() => undefined);
+            setPending(null);
+          }
         } else { timer = window.setTimeout(check, 1400); }
       } catch (cause) {
         if (controller.signal.aborted) return;
@@ -306,6 +321,44 @@ function App({ signOut }: { signOut?: () => void }) {
   const accountTone = account === 'authorized' ? 'positive' : 'neutral';
   const accountLabel = !management ? '读取中' : ({ disconnected: '未连接', authorizing: '等待授权', authorized: '已连接' } as const)[account ?? 'disconnected'];
   const qrVisible = account === 'authorizing' && !pollStopped;
+  const progress = setupProgress(account, inventory, selection, management);
+  const beginQr = () => void act('qr', async () => {
+    await api.beginQr(region);
+    setChallenge(value => value + 1);
+    setPollStopped(false);
+  }, '已获取二维码，请在手机上确认。', explainXiaomiQr);
+  const qrControls = <>
+    <label className="region-picker">米家地区 <select value={region} disabled={Boolean(pending) || qrVisible} onChange={event => setRegion(event.target.value as Region)}><option value="cn">中国大陆</option><option value="sg">新加坡</option><option value="de">欧洲</option><option value="us">美国</option><option value="ru">俄罗斯</option><option value="i2">印度</option></select></label>
+    {qrVisible && <XiaomiQr key={challenge} challenge={challenge} />}
+    <button className="button primary" disabled={!management || Boolean(pending)} onClick={beginQr}>{pending === 'qr' ? '正在获取…' : qrVisible ? '更新二维码' : '扫码连接米家'}</button>
+  </>;
+
+  function renderSetup() {
+    switch (progress.stage) {
+      case 'loading': return <p role="status">正在读取桥接状态…</p>;
+      case 'account': return <><p>选择米家 App 使用的地区，然后扫码授权。</p>{qrControls}</>;
+      case 'inventory':
+      case 'empty':
+        if (pending === 'inventory' || inventory?.refreshing) return <p role="status">正在加载米家设备…</p>;
+        return <><p>{progress.stage === 'empty' ? '此地区的清单中没有设备，请核对米家账号和地区。' : '设备清单尚未加载，请重试。'}</p><button className="button primary" disabled={Boolean(pending)} onClick={onRefresh}>刷新设备</button></>;
+      case 'configure': return <p>请确认部署配置中的 <code>HOMEFERRY_HAP_ADDRESS</code> 指向宿主机的局域网地址，并启用真实设备桥接和 mDNS 广播，然后重启 HomeFerry。</p>;
+      case 'unavailable': return <><p>{selection?.enabled ? '当前清单没有在线或连接状态未知且通过桥接验证的设备。' : '当前清单缺少可验证的账号归属。'}</p><a className="button secondary" href="#devices">查看设备清单</a></>;
+      case 'select': return <>
+        <p>建议先桥接「{progress.device.name}」。</p>
+        <div className="setup-actions">
+          <button className="button primary" disabled={Boolean(pending)} onClick={() => void act(progress.device.id, () => api.select(progress.device.id, true), '已保存桥接选择。')}>桥接这台设备</button>
+          <a href="#devices" className="button secondary">选择其他设备</a>
+        </div>
+      </>;
+      case 'publication': return <><p role="status">「{progress.device.name}」已选中，正在等待桥接发布。</p><a href="#devices" className="button secondary">查看已选设备</a></>;
+      case 'pair': return <>
+        <p>「{progress.device.name}」已发布。用另一块屏幕打开面板，即可用配对的 iPhone 扫码。</p>
+        <HomeKitPairing initiallyOpen refreshStatus={refreshManagement} />
+      </>;
+      case 'controller': return <p role="status">「{progress.device.name}」已发布。打开 iPhone 上的「家庭」，在现有 HomeFerry 桥接中查看该设备。正在等待控制器读取当前配件配置。</p>;
+      case 'check': return <p>控制器已读取当前配件配置。在 Apple 家庭中试用「{progress.device.name}」的一项控制或查看它的读数。</p>;
+    }
+  }
 
   return <div className="app-shell">
     {openDevice && openKind && <DeviceDialog key={openDevice.id} device={openDevice} kind={openKind} close={() => setOpenDeviceId(null)} onPower={updatePower} />}
@@ -329,7 +382,7 @@ function App({ signOut }: { signOut?: () => void }) {
             <Summary icon="device" title="设备清单" value={snapshot ? `${snapshot.devices.length} 台` : '暂无清单'} note={snapshot ? `${snapshot.homes.length} 个家庭 · ${selection?.selected.length ?? 0} 台已选择` : '授权后刷新清单'} />
             <Summary icon="home" title="HomeKit 桥接" value={management?.hap ? `${management.hap.accessories} 个配件` : '未启用'} note={management?.hap ? (management.hap.paired ? '已配对' : '等待配对') : '需启用 HAP 监听器'} />
           </div>
-          <section className="panel"><h2>开始使用</h2><ol className="onboarding"><li><strong>连接米家</strong><span>在连接设置中查看授权状态。</span></li><li><strong>刷新并选择设备</strong><span>将支持的设备加入桥接范围。</span></li><li><strong>配对 Apple 家庭</strong><span>在同一受信任局域网中添加 HomeFerry。</span></li></ol></section>
+          <section className="panel setup-guide" aria-label="首次桥接"><h2>首次桥接</h2>{renderSetup()}</section>
         </>}
         {page === 'devices' && <>
           <div className="page-heading"><div><div className="eyebrow">INVENTORY</div><h1>设备</h1><p>{snapshot ? `${snapshot.homes.length} 个家庭 · ${snapshot.devices.length} 台设备 · ${selection?.selected.length ?? 0} 台已选择` : '从米家读取家庭、房间和设备。'}</p></div><button className="button primary" onClick={onRefresh} disabled={!canRefresh || Boolean(pending)}><Icon name="refresh" size={17} />{pending === 'inventory' || inventory?.refreshing ? '正在刷新…' : '刷新设备'}</button></div>
@@ -357,12 +410,9 @@ function App({ signOut }: { signOut?: () => void }) {
             <section className="panel"><div className="card-header"><span className="tile"><Icon name="user" /></span><div><h2>米家账号</h2><p>通过小米账号二维码连接</p></div><Badge tone={accountTone}>{accountLabel}</Badge></div>
               <div className="card-body">
                 <p>选择与米家 App 一致的地区。在手机上扫描小米提供的二维码并确认；HomeFerry 不接收小米密码或验证码。</p>
-                {account !== 'authorized' && <label className="region-picker">米家地区 <select value={region} disabled={Boolean(pending) || qrVisible} onChange={event => setRegion(event.target.value as Region)}><option value="cn">中国大陆</option><option value="sg">新加坡</option><option value="de">欧洲</option><option value="us">美国</option><option value="ru">俄罗斯</option><option value="i2">印度</option></select></label>}
-                {qrVisible && <XiaomiQr key={challenge} challenge={challenge} />}
+                {account !== 'authorized' && qrControls}
               </div>
-              <div className="card-actions"><button className="button primary" disabled={!management || Boolean(pending) || account === 'authorized'} onClick={() => void act('qr', async () => {
-                await api.beginQr(region); setChallenge(value => value + 1); setPollStopped(false);
-              }, '已获取二维码，请在手机上确认。', explainXiaomiQr)}>{pending === 'qr' ? '正在获取…' : qrVisible ? '更新二维码' : '扫码连接米家'}</button>
+              <div className="card-actions">
               <button className="button secondary" disabled={Boolean(pending) || account !== 'authorized'} onClick={() => void act('account', api.refreshAccount, '米家授权已刷新。')}>刷新授权</button>
               <button className="button danger" disabled={Boolean(pending) || !account || account === 'disconnected'} onClick={() => { if (window.confirm('解除本地米家连接并清除当前清单？')) void act('unlink', api.unlink, '已解除本地账号连接。'); }}>解除连接</button></div>
             </section>

@@ -14,6 +14,12 @@ Open `http://127.0.0.1:8080/` and choose **Connections** to start QR sign-in. Us
 
 The Windows acceptance instance completed Xiaomi QR sign-in, loaded device inventory, and paired with an iPhone. A Windows host and iPhone must share a trusted private network for mDNS. For failures, record the displayed diagnostic ID and consult the local logs. [Diagnostics](diagnostics.md)
 
+## First bridge setup
+
+The overview guides the operator through Xiaomi authorization, a verified device selection, publication, and Apple Home pairing. QR approval starts an inventory refresh. The overview derives its next action from the active account, current inventory, saved selections and bridge status, including after a page reload. It recommends a verified device and requires the operator to confirm the selection. The existing device list remains available for another choice.
+
+Once a selected device is published, the overview shows the pairing QR for an unpaired, advertising bridge. For an existing pairing it shows whether a verified controller has read the current catalog, then asks the operator to check the accessory in Apple Home. Use a second screen to display the QR when the pairing device is the operator's phone. [Setup feature](../features/2026-11-26-first-bridge-setup/spec.md)
+
 ## Device browsing
 
 The Devices page groups the snapshot by Xiaomi home and room. Each card uses the device name as its heading. Model identifiers remain available in search and device details. Offline cards are informational and show an Offline label. They offer no card actions or state polling. Devices with unknown connectivity show an Unknown label and retain their available controls. Devices with a verified HomeKit projection use an upper-right plus or minus toggle for bridge selection. The toggle tooltip lists the projected HomeKit features. A small publication indicator appears when the live bridge publishes the device. A device appears in each of its rooms, with one selection shared by its rows. Overall totals count each device once. Devices with only a home placement appear under **Unassigned room**. Devices with no home appear under **Directly shared** or **Unassigned home** in the all-homes view. Search by name, model or ID and combine it with the home and selected-only filters.
