@@ -105,26 +105,74 @@ fn bridge_candidate<'a>(
     Some((urn, channel))
 }
 
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum BridgePreview {
+    Verified {
+        capabilities: BTreeSet<&'static str>,
+        accessories: u8,
+    },
+    Unverified,
+    SpecificationUnavailable,
+    Unsupported,
+    MissingRelayParent,
+    ProfileMismatch,
+}
+
+async fn bridge_previews(
+    inner: &Inner,
+    snapshot: &inventory::Snapshot,
+) -> BTreeMap<String, BridgePreview> {
+    let urns = snapshot
+        .devices
+        .iter()
+        .filter_map(|device| bridge_candidate(snapshot, device).map(|(urn, _)| urn))
+        .collect();
+    let profiles = inner.bridge_specs.resolve_many(&inner.client, urns).await;
+    snapshot
+        .devices
+        .iter()
+        .map(|device| {
+            let preview = match (
+                device.spec_type.as_deref(),
+                bridge_candidate(snapshot, device),
+            ) {
+                (_, Some((urn, channel))) => match profiles.get(urn) {
+                    Some(spec) => match hap::bridge_profile(urn, spec, channel) {
+                        Some(profile) => BridgePreview::Verified {
+                            capabilities: hap::describe_profile(&profile),
+                            accessories: hap::profile_accessory_count(&profile),
+                        },
+                        None => BridgePreview::ProfileMismatch,
+                    },
+                    None => BridgePreview::SpecificationUnavailable,
+                },
+                _ if miot::protected_outlet(
+                    device.model.as_deref(),
+                    device.spec_type.as_deref(),
+                ) =>
+                {
+                    BridgePreview::Unsupported
+                }
+                (None, _) => BridgePreview::Unverified,
+                (Some(urn), _) if hap::bridge_candidate(urn) => BridgePreview::MissingRelayParent,
+                _ => BridgePreview::Unsupported,
+            };
+            (device.id.clone(), preview)
+        })
+        .collect()
+}
+
 async fn bridge_capabilities(
     inner: &Inner,
     snapshot: &inventory::Snapshot,
 ) -> BTreeMap<String, BTreeSet<&'static str>> {
-    let candidates = snapshot
-        .devices
-        .iter()
-        .filter_map(|device| {
-            let (urn, channel) = bridge_candidate(snapshot, device)?;
-            Some((device, urn, channel))
-        })
-        .collect::<Vec<_>>();
-    let urns = candidates.iter().map(|(_, urn, _)| *urn).collect();
-    let profiles = inner.bridge_specs.resolve_many(&inner.client, urns).await;
-    candidates
+    bridge_previews(inner, snapshot)
+        .await
         .into_iter()
-        .filter_map(|(device, urn, channel)| {
-            let spec = profiles.get(urn)?;
-            let profile = hap::bridge_profile(urn, spec, channel)?;
-            Some((device.id.clone(), hap::describe_profile(&profile)))
+        .filter_map(|(id, preview)| match preview {
+            BridgePreview::Verified { capabilities, .. } => Some((id, capabilities)),
+            _ => None,
         })
         .collect()
 }
@@ -178,6 +226,7 @@ struct SelectionView {
     selected: BTreeSet<String>,
     selectable: Vec<String>,
     capabilities: BTreeMap<String, BTreeSet<&'static str>>,
+    previews: BTreeMap<String, BridgePreview>,
     limit: usize,
 }
 
@@ -189,6 +238,7 @@ async fn read_selection(
         selected: BTreeSet::new(),
         selectable: Vec::new(),
         capabilities: BTreeMap::new(),
+        previews: BTreeMap::new(),
         limit: miot::MAX_SELECTION,
     };
     if let Some(snapshot) = inventory_routes::snapshot(&inner).await
@@ -196,7 +246,17 @@ async fn read_selection(
     {
         result.enabled = true;
         result.selected = selection(&inner, &scope)?;
-        result.capabilities = bridge_capabilities(&inner, &snapshot).await;
+        result.previews = bridge_previews(&inner, &snapshot).await;
+        result.capabilities = result
+            .previews
+            .iter()
+            .filter_map(|(id, preview)| match preview {
+                BridgePreview::Verified { capabilities, .. } => {
+                    Some((id.clone(), capabilities.clone()))
+                }
+                _ => None,
+            })
+            .collect();
         result.selectable = result.capabilities.keys().cloned().collect();
     }
     Ok(Json(result))

@@ -25,6 +25,12 @@ The dashboard requires a publishable profile from the full MIoT model revision b
 | Dmaker P8 fan | Power, three native levels and Boolean horizontal swing | Fanv2 with power, speed at `33`, `67` and `100` percent, and swing. Setting zero speed powers off. |
 | Zhimi M2 purifier | Power, preset enum, PM2.5, environment readings and filter life | AirPurifier with Auto and Manual, AirQualitySensor, temperature, humidity and FilterMaintenance. |
 
+## Apple Home preview
+
+Device cards show bridge eligibility, selection and publication independently of connectivity. The expandable Apple Home preview lists projected capabilities and accessory count. A missing model, temporarily unavailable specification, missing split-relay parent or unsupported profile has its own explanation. Offline selected devices can still be removed.
+
+The selection API includes `previews` keyed by inventory device ID. A verified preview contains `state: "verified"`, `capabilities` and `accessories`. Accessory counts share the publisher's airer split rule. [Eligibility feature](../features/2026-11-26-device-bridge-eligibility/spec.md)
+
 ## Unsupported devices and capabilities
 
 | Device or capability | Unsupported behavior |

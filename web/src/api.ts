@@ -45,11 +45,15 @@ export interface Inventory {
   snapshot: { region: string; fetched_at: number; homes: Home[]; devices: Device[] } | null;
 }
 
+export type BridgePreview = { state: 'verified'; capabilities: string[]; accessories: number }
+  | { state: 'unverified' | 'specification_unavailable' | 'unsupported' | 'missing_relay_parent' | 'profile_mismatch' };
+
 export interface Selection {
   enabled: boolean;
   selected: string[];
   selectable: string[];
   capabilities: Record<string, string[]>;
+  previews?: Record<string, BridgePreview>;
   limit: number;
 }
 

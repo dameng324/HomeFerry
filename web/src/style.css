@@ -120,6 +120,8 @@ select { padding: .47rem; border: 1px solid #cbdadf; border-radius: 8px; min-hei
 .device-card-title { min-width: 0; padding-block: .33rem; overflow-wrap: anywhere; font-size: .91rem; font-weight: 700; line-height: 1.35; }
 .device-card[data-offline="true"] .device-card-title { padding-block: .05rem; }
 .device-offline { color: var(--muted); font-size: .76rem; }
+.device-bridge-preview { position: relative; z-index: 2; align-self: start; font-size: .76rem; color: var(--muted); }
+.device-bridge-preview summary { cursor: pointer; color: var(--teal); }
 .bridge-indicator { position: relative; flex: none; min-width: 24px; min-height: 24px; }
 .bridge-toggle { display: grid; place-items: center; position: relative; z-index: 2; width: 32px; height: 32px; border-radius: 7px; color: var(--muted); }
 .bridge-toggle[aria-pressed="true"] { color: var(--teal); }

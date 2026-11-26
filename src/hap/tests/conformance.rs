@@ -414,6 +414,13 @@ async fn separating_an_existing_airer_preserves_lift_and_persists_light_identity
     let original_revision = original_store.revision();
     drop(original_store);
 
+    assert_eq!(
+        profile_accessory_count(&crate::miot::Profile {
+            capabilities: airer.capabilities.clone(),
+            controls: airer.controls.clone(),
+        }),
+        2
+    );
     let light = live::split_airer_light(&mut airer).unwrap();
     assert_eq!(light.key, airer.key);
     assert_eq!(light.capabilities[0].property, property(3));

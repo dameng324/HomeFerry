@@ -179,6 +179,15 @@ async fn verify_bridge_eligibility(app: &Router, cloud: &Provider) {
         initial["capabilities"]["fixture-relay.s3"],
         json!(["switch"])
     );
+    assert_eq!(
+        initial["previews"]["fixture-relay.s3"],
+        json!({"state":"verified","capabilities":["switch"],"accessories":1})
+    );
+    assert_eq!(
+        initial["previews"]["fixture-missing-spec"]["state"],
+        "specification_unavailable"
+    );
+    assert_eq!(initial["previews"]["fixture-lock"]["state"], "unsupported");
     for id in [
         "fixture-lock",
         "fixture-vacuum",
@@ -213,6 +222,10 @@ async fn verify_bridge_eligibility(app: &Router, cloud: &Provider) {
         StatusCode::NO_CONTENT
     );
     let orphan = selection().await;
+    assert_eq!(
+        orphan["previews"]["fixture-relay.s3"]["state"],
+        "missing_relay_parent"
+    );
     assert!(
         orphan["selected"]
             .as_array()

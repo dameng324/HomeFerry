@@ -941,17 +941,28 @@ fn limit_capabilities(capabilities: &mut Vec<Capability>, group: &mut Option<mio
     }
 }
 
+pub(crate) fn profile_accessory_count(profile: &Profile) -> u8 {
+    1 + u8::from(separate_airer_light(
+        &profile.capabilities,
+        profile.controls.as_ref(),
+    ))
+}
+
+fn separate_airer_light(capabilities: &[Capability], control: Option<&miot::ControlGroup>) -> bool {
+    matches!(control, Some(miot::ControlGroup::Airer { .. }))
+        && capabilities
+            .iter()
+            .any(|capability| capability.kind == Kind::Light)
+}
+
 pub(super) fn split_airer_light(device: &mut Mapped) -> Option<Mapped> {
-    if !matches!(device.controls, Some(miot::ControlGroup::Airer { .. })) {
+    if !separate_airer_light(&device.capabilities, device.controls.as_ref()) {
         return None;
     }
     let (lights, other) = std::mem::take(&mut device.capabilities)
         .into_iter()
         .partition::<Vec<_>, _>(|capability| capability.kind == Kind::Light);
     device.capabilities = other;
-    if lights.is_empty() {
-        return None;
-    }
     let suffix = " 灯";
     let end = device.name.floor_char_boundary(64 - suffix.len());
     Some(Mapped {

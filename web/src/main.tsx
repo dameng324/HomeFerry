@@ -273,27 +273,27 @@ function App({ signOut }: { signOut?: () => void }) {
   }
 
   function renderDevice(device: Device) {
-    if (device.online === false) {
-      return <li key={device.id} className="device-card" data-offline="true">
-        <h4 className="device-card-title">{device.name}</h4>
-        <span className="device-offline">离线</span>
-      </li>;
-    }
-
+    const offline = device.online === false;
     const selected = selectedIds.has(device.id);
     const selectable = selectableIds.has(device.id);
     const published = publishedIds.has(device.id);
-    const control = canRefresh && controlKind(device);
-    const readings = canRefresh && roomKind(device.spec_type);
-    const appliance = canRefresh && applianceKind(device.spec_type);
+    const control = canRefresh && !offline && controlKind(device);
+    const readings = canRefresh && !offline && roomKind(device.spec_type);
+    const appliance = canRefresh && !offline && applianceKind(device.spec_type);
     const state = devicePower.get(device.id);
     const power = control ? state : undefined;
     const powerLabel = power && power.channels > 1 ? `${device.name}的第一个通道电源` : `${device.name}电源`;
     const hasDetails = control || readings || appliance;
-    const features = selection?.capabilities?.[device.id]?.map(key => bridgeLabels[key]).filter(Boolean);
-    const bridgeTitle = [selected ? '移出桥接' : '加入桥接', features?.join('、'), published && '桥接已发布']
-      .filter(Boolean).join(' · ');
-    return <li key={device.id} className="device-card" data-card-state={hasDetails ? device.id : undefined}>
+    const preview = selection?.previews?.[device.id];
+    const features = (preview?.state === 'verified' ? preview.capabilities : selection?.capabilities?.[device.id])?.map(key => bridgeLabels[key] ?? key);
+    const eligibility = preview?.state === 'verified' || selectable ? '可桥接'
+      : preview?.state === 'specification_unavailable' ? '暂时无法获取设备规格'
+      : preview?.state === 'missing_relay_parent' ? '未找到对应的主开关'
+      : preview?.state === 'unverified' ? '等待型号验证'
+      : preview && (controlKind(device) || applianceKind(device.spec_type)) ? '仅网页可控'
+      : preview ? '当前型号不支持桥接' : '桥接资格待确认';
+    const bridgeTitle = selected ? '移出桥接' : '加入桥接';
+    return <li key={device.id} className="device-card" data-offline={offline || undefined} data-card-state={hasDetails ? device.id : undefined}>
       {hasDetails && <button type="button" className="device-card-trigger"
         aria-label={`${control ? '控制' : appliance ? '查看设备' : '查看状态'} ${device.name}`}
         aria-haspopup="dialog" disabled={Boolean(pendingPower || pending)} onClick={() => setOpenDeviceId(device.id)} />}
@@ -309,7 +309,15 @@ function App({ signOut }: { signOut?: () => void }) {
           {published && <span className="bridge-publication" role="img" aria-label="桥接已发布" title="桥接已发布" />}
         </div>}
       </div>
+      {offline && <span className="device-offline">离线</span>}
       {device.online === null && <span className="device-offline">连接状态未知</span>}
+      <div className="device-bridge-preview">
+        <span>{eligibility}{selected && ' · 已选择'}{published && ' · 已发布'}</span>
+        {features?.length ? <details><summary>Apple 家庭配件预览</summary>
+          {preview?.state === 'verified' && <p>{preview.accessories} 个配件</p>}
+          <p>{features.join('、')}</p>
+        </details> : preview?.state === 'profile_mismatch' && <p>设备规格缺少桥接所需的控制或读数。</p>}
+      </div>
       {control && <div className="device-card-power">
         <PowerButton kind={control} label={powerLabel} on={power?.on ?? null} brightness={power?.brightness} kelvin={power?.color_temperature}
           busy={pendingPower === device.id} disabled={Boolean(pendingPower || pending)} change={value => void setQuickPower(device, value)} />
@@ -408,7 +416,7 @@ function App({ signOut }: { signOut?: () => void }) {
               {grouped.shared.length > 0 && <section className="device-room"><h2>直接共享<span className="room-count">{grouped.shared.length} 台</span></h2><ul className="device-card-grid">{grouped.shared.map(renderDevice)}</ul></section>}
               {grouped.unassigned.length > 0 && <section className="device-room"><h2>未分配家庭<span className="room-count">{grouped.unassigned.length} 台</span></h2><ul className="device-card-grid">{grouped.unassigned.map(renderDevice)}</ul></section>}
             </div> : <div className="empty-inline">没有匹配的设备。</div>}
-            <footer className="panel-footer">{grouped.count} 台设备 · {snapshot.region} · 更新于 {new Date(snapshot.fetched_at * 1000).toLocaleString('zh-CN')}<span>悬停桥接图标可查看 Apple 家庭功能。</span></footer>
+            <footer className="panel-footer">{grouped.count} 台设备 · {snapshot.region} · 更新于 {new Date(snapshot.fetched_at * 1000).toLocaleString('zh-CN')}<span>在设备卡上查看 Apple 家庭配件预览。</span></footer>
           </section>}
         </>}
         {page === 'connection' && <>

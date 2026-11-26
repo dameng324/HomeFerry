@@ -1,10 +1,10 @@
 # Device bridge eligibility and preview
 
-**Status** Draft
+**Status** Implemented
 
 **Drafted** 2026-11-26
 
-**Approval** Pending review.
+**Approval** On 2026-11-26, the operator approved this scope. The preview uses an expandable section on the device card and identifies temporary specification failures separately.
 
 ## Problem and scope
 
@@ -19,8 +19,7 @@ Operators mainly discover bridge support from a selection button and its tooltip
 
 ## Open decisions
 
-- Decide where the preview expands on desktop and on smaller screens.
-- Define which explanations can suggest a concrete next step, such as retrying a failed specification lookup.
+The preview expands inline using the device card's native disclosure control. A profile lookup failure, missing relay parent and unsupported profile show distinct explanations.
 
 ## Acceptance criteria
 
@@ -30,4 +29,4 @@ Operators mainly discover bridge support from a selection button and its tooltip
 
 ## Verification
 
-Pending implementation. Compare frontend states with the selection and publication results from the same fixtures.
+All 55 Rust tests, 14 frontend tests and the production frontend build passed. Regression cases cover split-relay capability and counts, missing specifications, unsupported devices, removal of a saved orphaned relay, and the two-accessory airer split. The [current contract](../../current/xiaomi-homekit.md#apple-home-preview) describes the preview. Physical touch and Apple Home checks remain pending.
