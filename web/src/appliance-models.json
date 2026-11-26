@@ -1,0 +1,270 @@
+{
+  "models": {
+    "urn:miot-spec-v2:device:curtain:0000A00C:lumi-hmcn01:1": "curtain",
+    "urn:miot-spec-v2:device:fan:0000A005:dmaker-p8:2": "fan",
+    "urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-m2:1": "purifier",
+    "urn:miot-spec-v2:device:vacuum:0000A006:dreame-p2041:1": "vacuum",
+    "urn:miot-spec-v2:device:television:0000A010:xiaomi-rmh1:2": "television",
+    "urn:miot-spec-v2:device:speaker:0000A015:xiaomi-l7a:1": "speaker",
+    "urn:miot-spec-v2:device:speaker:0000A015:xiaomi-lx01:1": "speaker",
+    "urn:miot-spec-v2:device:speaker:0000A015:xiaomi-lx05:1": "speaker-lx05",
+    "urn:miot-spec-v2:device:washer:0000A01F:minij-v5:1": "washer",
+    "urn:miot-spec-v2:device:dishwasher:0000A034:viomi-m01:1": "dishwasher",
+    "urn:miot-spec-v2:device:fridge:0000A00F:viomi-m1:1": "fridge",
+    "urn:miot-spec-v2:device:water-heater:0000A02A:viomi-u15:1": "water-heater",
+    "urn:miot-spec-v2:device:water-purifier:0000A013:yunmi-s3:1": "water-purifier",
+    "urn:miot-spec-v2:device:camera:0000A01C:chuangmi-069a01:4": "camera",
+    "urn:miot-spec-v2:device:cooker:0000A00B:chunmi-normalcd2:1": "cooker",
+    "urn:miot-spec-v2:device:health-pot:0000A051:chunmi-a1:3": "health-pot",
+    "urn:miot-spec-v2:device:juicer:0000A04D:chunmi-a1:1": "juicer",
+    "urn:miot-spec-v2:device:oven:0000A04E:chunmi-n23l01:1": "oven",
+    "urn:miot-spec-v2:device:printer:0000A060:hannto-honey1s:1": "printer",
+    "urn:miot-spec-v2:device:gateway:0000A019:lumi-mgl03:2": "gateway",
+    "urn:miot-spec-v2:device:lock:0000A038:lumi-bmcn03:1": "lock",
+    "urn:miot-spec-v2:device:gas-sensor:0000A022:lumi-v1:1": "gas",
+    "urn:miot-spec-v2:device:walking-pad:0000A02F:ksmb-v3:1": "walking-pad",
+    "urn:miot-spec-v2:device:router:0000A036:xiaomi-ra72:1": "router",
+    "urn:miot-spec-v2:device:watch:0000A07C:xiaomi-sw775:1": "watch",
+    "urn:miot-spec-v2:device:scale:0000A07D:yunmai-ms106:1": "scale"
+  },
+  "profiles": {
+    "curtain": {
+      "fields": {
+        "position": {"path": "2/curtain/current-position", "label": "当前位置", "card": true},
+        "status": {"path": "2/curtain/status", "label": "运行状态", "card": true},
+        "target": {"path": "2/curtain/target-position", "label": "目标开度", "write": true},
+        "pause": {"path": "2/curtain/motor-control", "label": "暂停", "button": "Pause"}
+      }
+    },
+    "fan": {
+      "fields": {
+        "power": {"path": "2/fan/on", "label": "电源", "write": true},
+        "speed": {"path": "2/fan/fan-level", "label": "风速", "write": true},
+        "swing": {"path": "2/fan/horizontal-swing", "label": "水平摆头", "write": true},
+        "mode": {"path": "2/fan/mode", "label": "模式", "write": true},
+        "off-delay": {"path": "2/fan/off-delay-time", "label": "定时关机", "write": true}
+      }
+    },
+    "purifier": {
+      "fields": {
+        "power": {"path": "2/air-purifier/on", "label": "电源", "write": true},
+        "mode": {"path": "2/air-purifier/mode", "label": "模式", "write": true},
+        "favorite-speed": {"path": "8/air-purifier-favorite/favorite-fan-level", "label": "最爱档位", "write": true},
+        "indicator": {"path": "5/indicator-light/on", "label": "指示灯", "write": true}
+      }
+    },
+    "vacuum": {
+      "fields": {
+        "status": {"path": "2/vacuum/status", "label": "运行状态", "card": true},
+        "battery": {"path": "3/battery/battery-level", "label": "电量", "card": true},
+        "charging": {"path": "3/battery/charging-state", "label": "充电状态"},
+        "mode": {"path": "2/vacuum/mode", "label": "吸力", "write": true},
+        "fault": {"path": "2/vacuum/fault", "label": "故障码"},
+        "filter": {"path": "11/filter/filter-life-level", "label": "滤芯寿命"}
+      },
+      "actions": {
+        "start": {"path": "2/vacuum/start-sweep", "label": "开始清扫"},
+        "stop": {"path": "2/vacuum/stop-sweeping", "label": "停止清扫"},
+        "dock": {"path": "3/battery/start-charge", "label": "回充"}
+      }
+    },
+    "television": {
+      "fields": {
+        "status": {"path": "3/play-control/playing-state", "label": "播放状态", "card": true},
+        "input": {"path": "2/television/input-control", "label": "信号源", "write": true, "card": true},
+        "volume": {"path": "4/speaker/volume", "label": "音量", "write": true},
+        "mute": {"path": "4/speaker/mute", "label": "静音", "write": true}
+      },
+      "actions": {
+        "off": {"path": "2/television/turn-off", "label": "关机"},
+        "on": {"path": "6/ble-control/turn-on", "label": "开机"},
+        "play": {"path": "3/play-control/play", "label": "播放"},
+        "pause": {"path": "3/play-control/pause", "label": "暂停"},
+        "home": {"path": "7/remote-control/press-home", "namespace": "xiaomi-spec", "label": "主页"},
+        "back": {"path": "7/remote-control/press-back", "namespace": "xiaomi-spec", "label": "返回"}
+      }
+    },
+    "speaker": {
+      "fields": {
+        "status": {"path": "4/play-control/playing-state", "label": "播放状态", "card": true},
+        "volume": {"path": "2/speaker/volume", "label": "音量", "write": true, "card": true},
+        "mute": {"path": "2/speaker/mute", "label": "静音", "write": true},
+        "microphone": {"path": "3/microphone/mute", "label": "麦克风静音", "write": true}
+      },
+      "actions": {
+        "play": {"path": "4/play-control/play", "label": "播放"},
+        "pause": {"path": "4/play-control/pause", "label": "暂停"},
+        "previous": {"path": "4/play-control/previous", "label": "上一首"},
+        "next": {"path": "4/play-control/next", "label": "下一首"}
+      }
+    },
+    "speaker-lx05": {
+      "fields": {
+        "status": {"path": "3/play-control/playing-state", "label": "播放状态", "card": true},
+        "volume": {"path": "2/speaker/volume", "label": "音量", "write": true, "card": true},
+        "mute": {"path": "2/speaker/mute", "label": "静音", "write": true},
+        "microphone": {"path": "4/microphone/mute", "label": "麦克风静音", "write": true}
+      },
+      "actions": {
+        "play": {"path": "3/play-control/play", "label": "播放"},
+        "pause": {"path": "3/play-control/pause", "label": "暂停"},
+        "previous": {"path": "3/play-control/previous", "label": "上一首"},
+        "next": {"path": "3/play-control/next", "label": "下一首"}
+      }
+    },
+    "washer": {
+      "fields": {
+        "status": {"path": "2/washer/status", "label": "运行状态", "card": true},
+        "remaining": {"path": "2/washer/left-time", "label": "剩余时间", "card": true},
+        "power": {"path": "2/washer/on", "label": "电源", "write": true},
+        "mode": {"path": "2/washer/mode", "label": "程序", "write": true},
+        "spin": {"path": "2/washer/spin-speed", "label": "脱水转速", "write": true},
+        "temperature": {"path": "2/washer/target-temperature", "label": "水温", "write": true}
+      },
+      "actions": {
+        "start": {"path": "2/washer/start-wash", "label": "开始洗涤"},
+        "pause": {"path": "2/washer/pause", "label": "暂停"}
+      }
+    },
+    "dishwasher": {
+      "fields": {
+        "status": {"path": "2/dishwasher/status", "label": "运行状态", "card": true},
+        "remaining": {"path": "2/dishwasher/left-time", "label": "剩余时间", "card": true},
+        "power": {"path": "2/dishwasher/on", "label": "电源", "write": true},
+        "mode": {"path": "2/dishwasher/mode", "label": "程序", "write": true},
+        "temperature": {"path": "2/dishwasher/target-temperature", "label": "温度"}
+      },
+      "actions": {
+        "start": {"path": "2/dishwasher/start-wash", "label": "开始洗涤"},
+        "pause": {"path": "2/dishwasher/pause", "label": "暂停"},
+        "stop": {"path": "2/dishwasher/stop-washing", "label": "停止洗涤"}
+      }
+    },
+    "fridge": {
+      "fields": {
+        "fridge-temp": {"path": "3/fridge-chamber/temperature", "label": "冷藏温度", "card": true},
+        "freezer-temp": {"path": "4/fridge-chamber/temperature", "label": "冷冻温度", "card": true},
+        "fridge-target": {"path": "3/fridge-chamber/target-temperature", "label": "冷藏设定温度", "write": true},
+        "freezer-target": {"path": "4/fridge-chamber/target-temperature", "label": "冷冻设定温度", "write": true},
+        "mode": {"path": "2/fridge/mode", "label": "模式", "write": true}
+      }
+    },
+    "water-heater": {
+      "fields": {
+        "status": {"path": "2/water-heater/status", "label": "运行状态", "card": true},
+        "temperature": {"path": "2/water-heater/temperature", "label": "当前水温", "card": true},
+        "target": {"path": "2/water-heater/target-temperature", "label": "设定水温", "write": true},
+        "power": {"path": "2/water-heater/on", "label": "电源", "write": true}
+      }
+    },
+    "water-purifier": {
+      "fields": {
+        "input-tds": {"path": "3/tds-sensor/tds-in", "label": "进水TDS", "card": true},
+        "output-tds": {"path": "3/tds-sensor/tds-out", "label": "出水TDS", "card": true},
+        "temperature": {"path": "2/water-purifier/temperature", "label": "水温"},
+        "filter-1": {"path": "4/filter/filter-used-time", "label": "滤芯1使用时间"},
+        "filter-2": {"path": "5/filter/filter-used-time", "label": "滤芯2使用时间"}
+      }
+    },
+    "camera": {
+      "fields": {
+        "power": {"path": "2/camera-control/on", "label": "摄像头电源", "write": true, "card": true},
+        "recording": {"path": "2/camera-control/recording-mode", "label": "录像模式", "write": true, "card": true},
+        "motion": {"path": "5/motion-detection/motion-detection", "label": "移动侦测", "write": true},
+        "indicator": {"path": "3/indicator-light/on", "label": "指示灯", "write": true},
+        "storage": {"path": "4/memory-card-management/status", "label": "存储卡状态"}
+      }
+    },
+    "cooker": {
+      "fields": {
+        "status": {"path": "2/cooker/status", "label": "运行状态", "card": true}
+      },
+      "actions": {
+        "cancel": {"path": "2/cooker/cancel-cooking", "label": "取消烹饪"}
+      }
+    },
+    "health-pot": {
+      "fields": {
+        "status": {"path": "2/health-pot/status", "label": "运行状态", "card": true},
+        "remaining": {"path": "2/health-pot/left-time", "label": "剩余时间", "card": true}
+      },
+      "actions": {
+        "cancel": {"path": "2/health-pot/cancel-cooking", "label": "取消烹饪"}
+      }
+    },
+    "juicer": {
+      "fields": {
+        "status": {"path": "2/juicer/status", "label": "运行状态", "card": true},
+        "remaining": {"path": "2/juicer/left-time", "label": "剩余时间", "card": true}
+      },
+      "actions": {
+        "cancel": {"path": "2/juicer/cancel-cooking", "label": "取消运行"}
+      }
+    },
+    "oven": {
+      "fields": {
+        "status": {"path": "2/oven/status", "label": "运行状态", "card": true},
+        "remaining": {"path": "2/oven/left-time", "label": "剩余时间", "card": true}
+      },
+      "actions": {
+        "pause": {"path": "2/oven/pause", "label": "暂停"}
+      }
+    },
+    "printer": {
+      "fields": {
+        "status": {"path": "2/printer/status", "label": "打印状态", "card": true}
+      }
+    },
+    "gateway": {
+      "fields": {
+        "arming": {"path": "3/arming/arming-mode", "namespace": "lumi-spec", "label": "布防状态", "card": true},
+        "indicator": {"path": "6/indicator-light/on", "label": "指示灯", "write": true}
+      }
+    },
+    "lock": {
+      "fields": {
+        "status": {"path": "2/lock/status", "label": "门锁状态", "card": true},
+        "battery": {"path": "4/battery/battery-level", "label": "电量", "card": true}
+      }
+    },
+    "gas": {
+      "fields": {
+        "concentration": {"path": "2/gas-sensor/gas-concentration", "label": "燃气浓度", "card": true},
+        "status": {"path": "2/gas-sensor/status", "label": "设备状态", "card": true},
+        "battery": {"path": "3/battery/battery-level", "label": "电量"}
+      }
+    },
+    "walking-pad": {
+      "fields": {
+        "status": {"path": "2/walking-pad/status", "label": "运行状态", "card": true},
+        "speed": {"path": "2/walking-pad/speed-level", "label": "速度", "card": true},
+        "distance": {"path": "2/walking-pad/current-distance", "label": "距离"},
+        "duration": {"path": "2/walking-pad/working-time", "label": "用时"},
+        "steps": {"path": "2/walking-pad/current-step-count", "label": "步数"}
+      },
+      "actions": {
+        "stop": {"path": "2/walking-pad/stop-working", "label": "停止"}
+      }
+    },
+    "router": {
+      "fields": {
+        "status": {"path": "2/router/status", "label": "运行状态", "card": true},
+        "clients": {"path": "2/router/connected-device-number", "label": "已连接设备", "card": true},
+        "uptime": {"path": "2/router/online-time", "label": "在线时长"},
+        "indicator": {"path": "5/indicator-light/on", "label": "指示灯", "write": true}
+      }
+    },
+    "watch": {
+      "fields": {
+        "status": {"path": "2/watch/status", "label": "设备状态", "card": true},
+        "battery": {"path": "5/battery/battery-level", "label": "电量", "card": true},
+        "charging": {"path": "5/battery/charging-state", "label": "充电状态"}
+      }
+    },
+    "scale": {
+      "fields": {
+        "battery": {"path": "9/battery/status", "label": "电池状态", "card": true}
+      }
+    }
+  }
+}

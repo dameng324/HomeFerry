@@ -5,7 +5,8 @@ import { groupDevices } from './device-groups';
 import { controlKind, DeviceDialog, PowerButton, controlError, powerUnconfirmed, useDevicePower } from './device-controls';
 import { confirmPower } from './power-confirmation';
 import { roomKind } from './room-state';
-import { RoomDeviceDialog, RoomReadings } from './room-readings';
+import { ApplianceCardReadings, RoomDeviceDialog, RoomReadings } from './room-readings';
+import { applianceKind } from './appliance-state';
 import './style.css';
 
 const paths = {
@@ -105,6 +106,7 @@ function App() {
   const [pollStopped, setPollStopped] = useState(false);
   const [openDeviceId, setOpenDeviceId] = useState<string | null>(null);
   const [pendingPower, setPendingPower] = useState<string | null>(null);
+  const [pendingAppliance, setPendingAppliance] = useState(false);
 
   const refreshManagement = useCallback(async () => {
     setManagement(await api.management());
@@ -178,11 +180,12 @@ function App() {
     ? snapshot?.devices.find(device => device.id === openDeviceId)
     : undefined;
   const openKind = openDevice && controlKind(openDevice);
-  const openRoomKind = openDevice && roomKind(openDevice.spec_type);
+  const openRoomKind = openDevice ? roomKind(openDevice.spec_type) : null;
+  const openApplianceKind = openDevice && applianceKind(openDevice.spec_type);
   const cardLayout = JSON.stringify([snapshot?.fetched_at, homeFilter, search, selectedOnly, selectedOnly ? selection?.selected : null]);
   const { values: devicePower, update: updatePower } = useDevicePower(
-    page === 'devices' && canRefresh, Boolean(openKind || pendingPower || pending), cardLayout,
-    openRoomKind ? openDevice?.id ?? null : null,
+    page === 'devices' && canRefresh, Boolean(openKind || pendingPower || pending || pendingAppliance), cardLayout,
+    openRoomKind || openApplianceKind ? openDevice?.id ?? null : null,
   );
   useEffect(() => {
     if (page !== 'devices' || !canRefresh) setOpenDeviceId(null);
@@ -224,11 +227,12 @@ function App() {
     const selectable = selectableIds.has(device.id);
     const control = canRefresh && controlKind(device);
     const readings = canRefresh && roomKind(device.spec_type);
+    const appliance = canRefresh && applianceKind(device.spec_type);
     const state = devicePower.get(device.id);
     const power = control ? state : undefined;
     const powerLabel = power && power.channels > 1 ? `${device.name}的第一个通道电源` : `${device.name}电源`;
-    return <li key={device.id} className="device-card" data-published={publishedIds.has(device.id)} data-quick-power={control ? device.id : undefined} data-card-state={control || readings ? device.id : undefined}>
-      {(control || readings) && <button type="button" className="device-card-trigger" aria-label={`${control ? '控制' : '查看状态'} ${device.name}`} aria-haspopup="dialog" disabled={Boolean(pendingPower)} onClick={() => setOpenDeviceId(device.id)} />}
+    return <li key={device.id} className="device-card" data-published={publishedIds.has(device.id)} data-quick-power={control ? device.id : undefined} data-card-state={control || readings || appliance ? device.id : undefined}>
+      {(control || readings || appliance) && <button type="button" className="device-card-trigger" aria-label={`${control ? '控制' : appliance ? '查看设备' : '查看状态'} ${device.name}`} aria-haspopup="dialog" disabled={Boolean(pendingPower)} onClick={() => setOpenDeviceId(device.id)} />}
       <div className="device-card-heading">
         <span className="tile"><Icon name={deviceIcon(device)} size={18} /></span>
         <Badge tone={device.online ? 'positive' : 'neutral'}>{device.online === null ? '未知' : device.online ? '在线' : '离线'}</Badge>
@@ -239,6 +243,7 @@ function App() {
         {power && power.channels > 1 && <small>通道 1</small>}
       </div>}
       {readings && <RoomReadings kind={readings} state={state?.room_state} />}
+      {appliance && !readings && <ApplianceCardReadings state={state?.appliance} />}
       <div className="device-card-footer">
         {selected && <span className="device-publication">{publishedIds.has(device.id) ? '桥接已发布' : '尚未发布'}</span>}
         <button type="button" className={selected ? 'button secondary small' : 'button primary small'} disabled={Boolean(pending) || !selection?.enabled || (!selected && !selectable)} aria-label={`${selected ? '移出桥接' : '加入桥接'}：${device.name}`} onClick={() => void act(device.id, () => api.select(device.id, !selected), selected ? '已保存移出操作。' : '已保存桥接选择。请查看卡片上的发布状态。')}>
@@ -253,7 +258,8 @@ function App() {
 
   return <div className="app-shell">
     {openDevice && openKind && <DeviceDialog key={openDevice.id} device={openDevice} kind={openKind} close={() => setOpenDeviceId(null)} onPower={updatePower} />}
-    {openDevice && openRoomKind && <RoomDeviceDialog key={openDevice.id} device={openDevice} kind={openRoomKind} state={devicePower.get(openDevice.id)?.room_state} close={() => setOpenDeviceId(null)} />}
+    {openDevice && (openRoomKind || openApplianceKind) && <RoomDeviceDialog key={openDevice.id} device={openDevice} kind={openRoomKind} applianceKind={openApplianceKind}
+      state={devicePower.get(openDevice.id)} pending={pendingAppliance} onPending={setPendingAppliance} onRead={updatePower} close={() => setOpenDeviceId(null)} />}
     <aside className="sidebar">
       <a className="brand" href="#overview"><span className="brand-symbol"><Icon name="ferry" size={24} /></span><span>HomeFerry<small>本地家庭桥接</small></span></a>
       <div className="sidebar-caption">工作区</div>

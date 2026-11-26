@@ -31,6 +31,7 @@ impl RoomKind {
     }
 }
 
+pub(crate) mod appliance;
 mod controls;
 mod device_controls;
 mod light;
@@ -146,6 +147,19 @@ struct Service {
     urn: String,
     #[serde(default)]
     properties: Vec<SpecProperty>,
+    #[serde(default)]
+    actions: Vec<SpecAction>,
+}
+
+#[derive(Deserialize)]
+struct SpecAction {
+    iid: u16,
+    #[serde(rename = "type")]
+    urn: String,
+    #[serde(rename = "in")]
+    inputs: Vec<u16>,
+    #[serde(rename = "out")]
+    outputs: Vec<u16>,
 }
 #[derive(Deserialize)]
 struct SpecProperty {
@@ -181,6 +195,19 @@ pub(crate) async fn spec(
     urn: &str,
 ) -> Result<Profile, ()> {
     parse(&spec_body(client, endpoint, urn).await?, urn)
+}
+
+pub(crate) async fn appliance_spec(
+    client: &reqwest::Client,
+    endpoint: &Url,
+    urn: &str,
+) -> Result<(appliance::Appliance, Option<Profile>), ()> {
+    let body = spec_body(client, endpoint, urn).await?;
+    let appliance = appliance::parse(&body, urn)?;
+    let room = RoomKind::from_urn(urn)
+        .map(|_| parse(&body, urn))
+        .transpose()?;
+    Ok((appliance, room))
 }
 
 async fn spec_body(client: &reqwest::Client, endpoint: &Url, urn: &str) -> Result<Vec<u8>, ()> {

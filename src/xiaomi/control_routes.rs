@@ -28,7 +28,10 @@ use crate::{
     },
 };
 
+mod appliances;
 mod room_state;
+
+use appliances::ApplianceView;
 
 use room_state::RoomState;
 
@@ -41,6 +44,7 @@ type Channels = Arc<[ControlChannel]>;
 enum DashboardProfile {
     Channels(Channels),
     Room(Arc<Profile>),
+    Appliance(Arc<miot::appliance::Appliance>, Option<Arc<Profile>>),
 }
 
 type CatalogEntry = (Instant, Result<DashboardProfile, StatusCode>);
@@ -61,7 +65,9 @@ impl Catalog {
     async fn channels(&self, client: &reqwest::Client, urn: &str) -> Result<Channels, StatusCode> {
         match self.resolve(client, urn).await? {
             DashboardProfile::Channels(channels) => Ok(channels),
-            DashboardProfile::Room(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+            DashboardProfile::Room(_) | DashboardProfile::Appliance(..) => {
+                Err(StatusCode::UNPROCESSABLE_ENTITY)
+            }
         }
     }
 
@@ -76,6 +82,15 @@ impl Catalog {
             return result.clone();
         }
         let resolved = timeout(Duration::from_secs(3), async {
+            if miot::appliance::supports(urn) {
+                let (appliance, room) = miot::appliance_spec(client, &self.endpoint, urn)
+                    .await
+                    .map_err(|_| StatusCode::BAD_GATEWAY)?;
+                return Ok(DashboardProfile::Appliance(
+                    Arc::new(appliance),
+                    room.map(Arc::new),
+                ));
+            }
             if RoomKind::from_urn(urn).is_some() {
                 let profile = miot::spec(client, &self.endpoint, urn)
                     .await
@@ -146,6 +161,7 @@ pub(super) fn router() -> Router<Arc<Inner>> {
         .merge(airers)
         .merge(bath_heaters)
         .merge(cards)
+        .route("/api/miot/appliances/write", post(appliances::write))
         .layer(DefaultBodyLimit::max(8 * 1024))
 }
 
@@ -203,6 +219,8 @@ struct PowerView {
     color_temperature: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     room_state: Option<RoomState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    appliance: Option<ApplianceView>,
 }
 
 #[derive(Serialize)]
@@ -289,7 +307,9 @@ impl<'a> Target<'a> {
             .filter(|urn| {
                 ControlKind::from_urn(urn)
                     .is_some_and(|kind| scope.0.is_none_or(|allowed| kind == allowed))
-                    || (include_room && scope.0.is_none() && RoomKind::from_urn(urn).is_some())
+                    || (include_room
+                        && scope.0.is_none()
+                        && (RoomKind::from_urn(urn).is_some() || miot::appliance::supports(urn)))
             })
             .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
         let (provider, split) =
@@ -377,11 +397,21 @@ async fn power(
             let profile = match profile {
                 DashboardProfile::Channels(channels) => channels,
                 DashboardProfile::Room(profile) => {
-                    let kind = RoomKind::from_urn(target.urn)?;
-                    let mut profile = profile.as_ref().clone();
-                    profile.attach(target.provider);
-                    keys.extend(room_state::keys(&profile).cloned());
-                    rooms.push((target.id, kind, profile));
+                    let room = room_profile(target, profile, &mut keys);
+                    rooms.push((target, room, None));
+                    return None;
+                }
+                DashboardProfile::Appliance(appliance, profile) => {
+                    let room = profile
+                        .as_ref()
+                        .and_then(|profile| room_profile(target, profile, &mut keys));
+                    keys.extend(
+                        appliance
+                            .fields
+                            .values()
+                            .map(|field| target.property(field.key.siid, field.key.piid)),
+                    );
+                    rooms.push((target, room, Some(appliance)));
                     return None;
                 }
             };
@@ -424,19 +454,43 @@ async fn power(
                         .and_then(|channel| channel.color_temperature)
                         .and_then(level),
                     room_state: None,
+                    appliance: None,
                 }
             })
-            .chain(rooms.into_iter().map(|(id, kind, profile)| PowerView {
-                id: id.into(),
-                channels: 0,
-                primary: None,
-                on: None,
-                brightness: None,
-                color_temperature: None,
-                room_state: Some(RoomState::read(kind, &profile, |key| values.get(key))),
-            }))
+            .chain(
+                rooms
+                    .into_iter()
+                    .map(|(target, room, appliance)| PowerView {
+                        id: target.id.into(),
+                        channels: 0,
+                        primary: None,
+                        on: None,
+                        brightness: None,
+                        color_temperature: None,
+                        room_state: room.map(|(kind, profile)| {
+                            RoomState::read(kind, &profile, |key| values.get(key))
+                        }),
+                        appliance: appliance.map(|profile| {
+                            ApplianceView::read(profile, |key| {
+                                values.get(&target.property(key.siid, key.piid))
+                            })
+                        }),
+                    }),
+            )
             .collect(),
     ))
+}
+
+fn room_profile(
+    target: &Target<'_>,
+    profile: &Profile,
+    keys: &mut BTreeSet<Property>,
+) -> Option<(RoomKind, Profile)> {
+    let kind = RoomKind::from_urn(target.urn)?;
+    let mut profile = profile.clone();
+    profile.attach(target.provider);
+    keys.extend(room_state::keys(&profile).cloned());
+    Some((kind, profile))
 }
 
 async fn state(

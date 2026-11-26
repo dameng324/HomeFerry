@@ -9,6 +9,7 @@ FROM rust:1.99.1-bookworm AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
+COPY web/src/appliance-models.json ./web/src/appliance-models.json
 COPY --from=web /web/dist ./web/dist
 RUN cargo build --locked --release
 

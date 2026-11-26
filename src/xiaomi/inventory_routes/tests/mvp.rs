@@ -8,6 +8,7 @@ use hap_transport::{HapConnection, SecureSession};
 
 use super::*;
 
+mod appliances;
 mod room_devices;
 
 const KINDS: &[&str] = &[
@@ -54,6 +55,8 @@ struct Provider {
     include_basic_light: AtomicBool,
     include_compound: AtomicBool,
     include_room_devices: AtomicBool,
+    include_appliances: AtomicBool,
+    appliance_operations: std::sync::Mutex<Vec<Value>>,
     room_values: std::sync::Mutex<BTreeMap<(String, u64, u64), Value>>,
     room_writes: std::sync::Mutex<Vec<(String, u64, u64, Value)>>,
     airer_light: AtomicBool,
@@ -81,6 +84,9 @@ async fn spec(
     assert!(headers.get(header::COOKIE).is_none());
     assert!(headers.get("x-client-appid").is_none());
     let ty = &params["type"];
+    if let Some(response) = appliances::spec(ty) {
+        return Json(response);
+    }
     if let Some(response) = room_devices::spec(ty) {
         return Json(response);
     }
@@ -198,6 +204,7 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
             .chain(state.include_basic_light.load(SeqCst).then(|| json!({"did":"basic-light","name":"Basic light","spec_type":"urn:miot-spec-v2:device:light:0:basic-fixture:1"})))
             .chain(state.include_compound.load(SeqCst).then_some([("airer", AIRER_SPEC), ("bath-heater", BATH_SPEC)]).into_iter().flatten().map(|(id, urn)| json!({"did":id,"name":id,"spec_type":urn})))
             .chain(state.include_room_devices.load(SeqCst).then(room_devices::inventory).into_iter().flatten())
+            .chain(state.include_appliances.load(SeqCst).then(appliances::inventory).into_iter().flatten())
             .collect::<Vec<_>>()})),
         "/app/miotspec/prop/get" => {
             assert_eq!(request["datasource"], 1);
@@ -254,7 +261,9 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                             ("fixture-relay", 2 | 3, 2) => (0, json!(format!("Relay {siid}"))),
                             ("fixture-relay", 2, 3) => (0, json!(0)),
                             ("fixture-relay", 3, 3) => (0, json!(state.relay_mode.load(SeqCst))),
-                            (did, _, _) if room_devices::contains(did) => {
+                            (did, _, _)
+                                if room_devices::contains(did) || appliances::contains(did) =>
+                            {
                                 let value = state
                                     .room_values
                                     .lock()
@@ -273,12 +282,47 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                     .collect(),
             ))
         }
+        "/app/miotspec/action" => {
+            let params = &request["params"];
+            assert_eq!(
+                params,
+                &json!({"did":"fixture-vacuum","siid":2,"aiid":11,"in":[]})
+            );
+            state
+                .appliance_operations
+                .lock()
+                .unwrap()
+                .push(params.clone());
+            let code = if state.reject_writes.load(SeqCst) {
+                -1
+            } else {
+                0
+            };
+            envelope(json!({"did":"fixture-vacuum","siid":2,"aiid":11,"code":code}))
+        }
         "/app/miotspec/prop/set" => {
             let property = &request["params"][0];
             let did = property["did"].as_str().unwrap();
             let piid = property["piid"].as_u64().unwrap();
             let siid = property["siid"].as_u64().unwrap();
             let value = &property["value"];
+            if appliances::contains(did) {
+                assert!(matches!(
+                    (did, siid, piid),
+                    ("fixture-curtain", 2, 2 | 7) | ("fixture-vacuum", 2, 3)
+                ));
+                state
+                    .appliance_operations
+                    .lock()
+                    .unwrap()
+                    .push(property.clone());
+                state
+                    .room_values
+                    .lock()
+                    .unwrap()
+                    .insert((did.into(), siid, piid), value.clone());
+                return envelope(json!([{"did":did,"siid":siid,"piid":piid,"code":0}]));
+            }
             if room_devices::contains(did) {
                 assert!(matches!(
                     (did, siid, piid),

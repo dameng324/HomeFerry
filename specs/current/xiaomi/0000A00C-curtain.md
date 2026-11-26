@@ -1,6 +1,6 @@
 # Curtain · `0000A00C`
 
-One WindowCovering from a compatible position and movement service.
+One WindowCovering from a compatible position and movement service. The dashboard shows current position, motion and target opening, with endpoint buttons, a position slider and a model-validated Pause command.
 
 [Xiaomi device index](device-capabilities.md) · [WindowCovering](../homekit/8C-WindowCovering.md)
 

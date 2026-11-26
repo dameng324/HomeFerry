@@ -59,6 +59,25 @@ export type RoomState =
   | { kind: 'purifier'; on: boolean | null; mode: 'auto' | 'sleep' | 'favorite' | null;
       particulates: number | null; filter_life: number | null; temperature: number | null; humidity: number | null };
 
+export type ApplianceField = {
+  label: string;
+  writable: boolean;
+  card: boolean;
+  unit: string | null;
+} & (
+  | { kind: 'boolean'; value: boolean | null }
+  | { kind: 'number'; value: number | null; range: [number, number, number] | null }
+  | { kind: 'enum'; value: number | null; choices: { value: number; label: string }[] }
+);
+
+export interface ApplianceState {
+  fields: Record<string, ApplianceField>;
+  commands: Record<string, string>;
+}
+
+export type ApplianceOperation = { operation: 'set'; field: string; value: number | boolean }
+  | { operation: 'command'; command: string };
+
 export interface DevicePower {
   id: string;
   primary: number | null;
@@ -67,6 +86,7 @@ export interface DevicePower {
   brightness?: number;
   color_temperature?: number;
   room_state?: RoomState;
+  appliance?: ApplianceState;
 }
 
 export interface LightLevel {
@@ -143,6 +163,8 @@ export const api = {
     postJson('/api/miot/controls/power', { ids, include_room_state: includeRoomState }, signal).then(r => r.json()),
   deviceState: (kind: ControlKind, id: string, signal?: AbortSignal): Promise<{ channels: DeviceChannel[] }> =>
     postJson(`/api/miot/${kind}/state`, { id }, signal).then(r => r.json()),
+  writeAppliance: (id: string, operation: ApplianceOperation) =>
+    postJson('/api/miot/appliances/write', { id, ...operation }),
   writeDevice: (kind: ControlKind, id: string, siid: number, command: ControlValue) =>
     postJson(`/api/miot/${kind}/write`, { id, siid, ...command }),
   refreshInventory: () => request('/api/miot/inventory/refresh', { method: 'POST' }),

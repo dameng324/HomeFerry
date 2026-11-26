@@ -114,6 +114,35 @@ impl Cloud {
             .await
     }
 
+    pub(crate) async fn action(
+        &self,
+        client: &Client,
+        session: &Session,
+        did: &str,
+        siid: u16,
+        aiid: u16,
+    ) -> Result<(), Error> {
+        #[derive(Deserialize)]
+        struct Acknowledgement {
+            did: String,
+            siid: u16,
+            aiid: u16,
+            code: i32,
+        }
+        let reply: Acknowledgement = self
+            .request(client, session)
+            .post(
+                "/app/miotspec/action",
+                json!({"params":{"did":did,"siid":siid,"aiid":aiid,"in":[]}}),
+            )
+            .await?;
+        if reply.did == did && reply.siid == siid && reply.aiid == aiid && reply.code == 0 {
+            Ok(())
+        } else {
+            Err(Error::Incomplete)
+        }
+    }
+
     pub(crate) async fn write(
         &self,
         client: &Client,
