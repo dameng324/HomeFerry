@@ -463,7 +463,12 @@ async fn connection(socket: TcpStream, bridge: Arc<Bridge>, source: u64) -> io::
                     }
                 };
                 if route == "/characteristics" && session.is_some() {
-                    tracing::debug!(status = response.status, "HomeKit characteristic response");
+                    let method = match request.method.as_str() {
+                        "GET" => "GET",
+                        "PUT" => "PUT",
+                        _ => "other",
+                    };
+                    tracing::debug!(session = source, method, status = response.status, "HomeKit characteristic response");
                 }
                 wire.write(response, false, request.close).await?;
                 if let Some(revision) = accessories_revision {

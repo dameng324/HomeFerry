@@ -260,6 +260,22 @@ impl Graph {
                 .collect();
             return Response::json(207, json!({"characteristics": rejected}));
         }
+        let value_writes = batch
+            .characteristics
+            .iter()
+            .filter(|item| item.value.is_some())
+            .count();
+        tracing::debug!(
+            session = source,
+            value_writes,
+            subscription_updates = batch
+                .characteristics
+                .iter()
+                .filter(|item| item.ev.is_some())
+                .count(),
+            "HomeKit characteristic write batch"
+        );
+        let mut traced_writes = 0;
         let mut result = Vec::new();
         let mut multi = false;
         let mut live_write = false;
@@ -372,6 +388,23 @@ impl Graph {
                 let catalog = fallback_catalog.get_or_insert_with(|| self.catalog(""));
                 self.apply(write, catalog, subscriptions, source)
             };
+            if write.value.is_some()
+                && traced_writes < 16
+                && tracing::enabled!(tracing::Level::INFO)
+            {
+                traced_writes += 1;
+                let catalog = fallback_catalog.get_or_insert_with(|| self.catalog(""));
+                let (service, characteristic) = catalog_entry(catalog, write.aid, write.iid)
+                    .map(|(service, item)| (service["type"].as_str(), item["type"].as_str()))
+                    .unwrap_or_default();
+                tracing::info!(
+                    session = source,
+                    service = service.unwrap_or("unknown"),
+                    characteristic = characteristic.unwrap_or("unknown"),
+                    hap_status = status,
+                    "HomeKit characteristic value write"
+                );
+            }
             item["status"] = json!(status);
             if status == 0 && write.r {
                 if let Some(value) = returned {
@@ -442,12 +475,20 @@ impl Graph {
 }
 
 fn catalog_characteristic(catalog: &[Value], aid: u64, iid: u64) -> Option<&Value> {
+    catalog_entry(catalog, aid, iid).map(|(_, item)| item)
+}
+
+fn catalog_entry(catalog: &[Value], aid: u64, iid: u64) -> Option<(&Value, &Value)> {
     catalog.iter().find(|item| item["aid"] == aid)?["services"]
         .as_array()?
         .iter()
-        .filter_map(|service| service["characteristics"].as_array())
-        .flatten()
-        .find(|item| item["iid"] == iid)
+        .find_map(|service| {
+            let item = service["characteristics"]
+                .as_array()?
+                .iter()
+                .find(|item| item["iid"] == iid)?;
+            Some((service, item))
+        })
 }
 
 type GroupResult = Result<Vec<CommandResponse>, i32>;
@@ -512,4 +553,28 @@ pub(super) fn information(name: &str, serial: &str) -> Value {
         {"iid": 6, "type": "30", "format": "string", "perms": ["pr"], "value": serial},
         {"iid": 9, "type": "52", "format": "string", "perms": ["pr"], "value": env!("CARGO_PKG_VERSION")}
     ]})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_write_types_with_accessory_scoped_ids() {
+        let catalog = [
+            json!({"aid":4,"services":[{"type":"4A","characteristics":[
+                {"iid":8,"type":"33"}, {"iid":9,"type":"35"}
+            ]}]}),
+            json!({"aid":5,"services":[{"type":"43","characteristics":[{"iid":8,"type":"25"}]}]}),
+        ];
+        for (aid, iid, service_type, characteristic_type) in
+            [(4, 8, "4A", "33"), (4, 9, "4A", "35"), (5, 8, "43", "25")]
+        {
+            let (service, characteristic) = catalog_entry(&catalog, aid, iid).unwrap();
+            assert_eq!(service["type"], service_type);
+            assert_eq!(characteristic["type"], characteristic_type);
+        }
+        assert!(catalog_entry(&catalog, 5, 9).is_none());
+        assert!(catalog_entry(&catalog, 6, 8).is_none());
+    }
 }

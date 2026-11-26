@@ -1,0 +1,16 @@
+# 0034 Trace HomeKit characteristic dispatch
+
+**Status** Completed
+
+## Scope
+
+The operator confirmed using the iPhone Home thermostat mode menu for Cool and Heat. Configuration revision 35 showed a reachable MT7 thermostat and generic Xiaomi write acknowledgements around both reported windows. Existing thermostat-specific logging counted zero value requests. Add request dispatch evidence that can identify which published characteristic received a write while retaining pairing and service IDs.
+
+Log value writes with their public HAP service and characteristic types, routing status and session sequence number. Log a bounded summary for subscription-only batches. A verified HTTP response log distinguishes reads from writes. The logs omit device IDs, instance IDs, names, raw requests and values.
+
+## Verification
+
+- Verify classification for thermostat mode, thermostat temperature, light power and unknown characteristics.
+- Run the Windows HomeKit and Xiaomi fixtures. Deploy with the existing pairing, check an updated controller read, and inspect the new trace for traffic from a subsequent operator action.
+
+All 45 Rust tests, formatting, strict Clippy and the locked Windows release build passed. Value-write diagnostics are active at the default INFO level. Physical iPhone routing needs a command captured after deployment.
