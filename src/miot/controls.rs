@@ -114,6 +114,32 @@ pub(crate) struct Setpoint {
 }
 
 impl Setpoint {
+    pub(super) fn from_property(property: &SpecProperty) -> Option<Self> {
+        if property.unit.as_deref() != Some("celsius") {
+            return None;
+        }
+        let integer = integer(property);
+        if !integer && !matches!(property.format.as_str(), "float" | "double") {
+            return None;
+        }
+        let [min, max, step] = range(property)?;
+        if min < 0.0
+            || max > 50.0
+            || min >= max
+            || step < 0.1
+            || step > max - min
+            || (integer && [min, max, step].iter().any(|v| v.fract() != 0.0))
+        {
+            return None;
+        }
+        Some(Self {
+            min,
+            max,
+            step,
+            integer,
+        })
+    }
+
     pub(crate) fn observe(self, value: &Value) -> Option<Value> {
         let value = value.as_f64()?;
         (self.min..=self.max).contains(&value).then(|| json!(value))
@@ -201,23 +227,7 @@ fn air_conditioner(service: &Service, capabilities: &[Capability]) -> Option<Con
         return None;
     }
     let setpoint = field(service, "target-temperature", true)?;
-    if setpoint.unit.as_deref() != Some("celsius") {
-        return None;
-    }
-    let integer = integer(setpoint);
-    if !integer && !matches!(setpoint.format.as_str(), "float" | "double") {
-        return None;
-    }
-    let [min, max, step] = range(setpoint)?;
-    if min < 0.0
-        || max > 50.0
-        || min >= max
-        || step < 0.1
-        || step > max - min
-        || (integer && [min, max, step].iter().any(|v| v.fract() != 0.0))
-    {
-        return None;
-    }
+    let limits = Setpoint::from_property(setpoint)?;
     let temperature = capabilities
         .iter()
         .find(|cap| cap.role == Role::Temperature)?;
@@ -227,16 +237,15 @@ fn air_conditioner(service: &Service, capabilities: &[Capability]) -> Option<Con
         temperature: temperature.property.clone(),
         setpoint: key(service, setpoint),
         modes,
-        limits: Setpoint {
-            min,
-            max,
-            step,
-            integer,
-        },
+        limits,
     })
 }
 
-fn field<'a>(service: &'a Service, label: &str, writable: bool) -> Option<&'a SpecProperty> {
+pub(super) fn field<'a>(
+    service: &'a Service,
+    label: &str,
+    writable: bool,
+) -> Option<&'a SpecProperty> {
     let mut matches = service
         .properties
         .iter()

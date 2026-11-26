@@ -7,7 +7,7 @@ mod device_controls;
 mod light;
 pub(crate) use controls::ControlGroup;
 pub(crate) use device_controls::{
-    ControlChannel, ControlKind, ControlMode, LevelProperty, control_channels,
+    ControlChannel, ControlKind, ControlMode, LevelProperty, SwingProperty, control_channels,
 };
 pub(crate) use light::LightLevel;
 

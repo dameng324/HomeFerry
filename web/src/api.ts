@@ -49,7 +49,7 @@ export interface Selection {
   limit: number;
 }
 
-export type ControlKind = 'switches' | 'lights';
+export type ControlKind = 'switches' | 'lights' | 'air-conditioners';
 
 export interface DevicePower {
   id: string;
@@ -66,17 +66,39 @@ export interface LightLevel {
   writable: boolean;
 }
 
+export interface ModeState {
+  writable: boolean;
+  choices: { value: number; name: string }[];
+  value: number | null;
+}
+
+export interface SwingState {
+  writable: boolean;
+  value: boolean | null;
+}
+
+export interface ClimateState {
+  temperature?: number | null;
+  humidity?: number | null;
+  target: LightLevel | null;
+  fan: ModeState | null;
+  vertical_swing: SwingState | null;
+  horizontal_swing: SwingState | null;
+}
+
 export interface DeviceChannel {
   siid: number;
   label: string | null;
   on: boolean | null;
-  mode: { writable: boolean; choices: { value: number; name: string }[]; value: number | null } | null;
+  mode: ModeState | null;
   brightness?: LightLevel;
   color_temperature?: LightLevel;
+  climate?: ClimateState;
 }
 
 export type ControlValue = { field: 'power'; value: boolean }
-  | { field: 'mode' | 'brightness' | 'color_temperature'; value: number };
+  | { field: 'vertical_swing' | 'horizontal_swing'; value: boolean }
+  | { field: 'mode' | 'brightness' | 'color_temperature' | 'target_temperature' | 'fan'; value: number };
 
 export class HttpError extends Error {
   constructor(readonly status: number, readonly requestId: string | null) { super(`HTTP ${status}`); }

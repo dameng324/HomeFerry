@@ -4,7 +4,7 @@ Native Thermostat with model-specific modes, one setpoint and ambient readings.
 
 [Xiaomi device index](device-capabilities.md) · [Thermostat](../homekit/4A-Thermostat.md) · [TemperatureSensor](../homekit/8A-TemperatureSensor.md) · [HumiditySensor](../homekit/82-HumiditySensor.md) · [HeaterCooler reference](../homekit/BC-HeaterCooler.md)
 
-## HomeFerry capability rules
+## HomeKit capability rules
 
 Device type `air-conditioner` must expose exactly one `air-conditioner` service and a recognized ambient temperature property. The thermostat uses the first qualifying temperature property ordered by `siid` and `piid`.
 
@@ -22,6 +22,17 @@ Device type `air-conditioner` must expose exactly one `air-conditioner` service 
 | `xiaomi.aircondition.ma5` | `(2,1)` | `(2,2)`, `1` Cool, `2` Dry, `3` Heat, `4` Fan | `(2,3)`, `float`, `[16,31,0.5]` °C | `temperature (4,1)` |
 
 The models above both expose `fan-control.fan-level` and `vertical-swing` with different PIIDs. They also declare vendor controls such as eco and sleep mode. Dedicated fan speed, swing, target humidity, vendor presets and compressor telemetry are reference capabilities. Dry and Fan can appear as Cool in HomeKit. See the HomeKit section for the reverse mapping and the same-mode behavior. [MT7 spec](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:air-conditioner:0000A004:xiaomi-mt7:1) · [MA5 spec](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:air-conditioner:0000A004:xiaomi-ma5:1) · [Thermostat mapping](../homekit/4A-Thermostat.md)
+
+## Dashboard controls
+
+The Web panel displays native MIoT mode choices, including Dry and Fan as separate modes. It uses the model's setpoint range and rejects off-step writes. An unavailable setpoint or ambient observation is shown as unknown. Both revisions expose fan speed and vertical swing. MA5 also exposes horizontal swing while MT7 exposes ambient humidity.
+
+| Public model at revision `1` | Fan speed | Vertical swing | Horizontal swing |
+| --- | --- | --- | --- |
+| `xiaomi.aircondition.mt7` | `(3,2)` | `(3,4)` | — |
+| `xiaomi.aircondition.ma5` | `(3,1)` | `(3,2)` | `(3,3)` |
+
+See the [dashboard control contract](../dashboard.md#device-controls).
 
 ## Public model profiles
 

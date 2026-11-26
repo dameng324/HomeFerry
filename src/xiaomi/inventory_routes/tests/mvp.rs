@@ -20,6 +20,7 @@ const KINDS: &[&str] = &[
     "fixture-relay.s3",
 ];
 const RELAY_SPEC: &str = "urn:miot-spec-v2:device:switch:0:fixture-relay:1";
+const CLIMATE_SPEC: &str = "urn:miot-spec-v2:device:air-conditioner:0:fixture-climate:1";
 const PIN: &str = "246-81-357";
 const MEDIA: &str = "application/hap+json";
 
@@ -36,6 +37,10 @@ struct Provider {
     air_target_half_degrees: AtomicU8,
     air_writes: std::sync::Mutex<Vec<u64>>,
     air_reject_piid: AtomicU8,
+    include_climate_options: AtomicBool,
+    air_fan: AtomicU8,
+    air_vertical_swing: AtomicBool,
+    air_ambient_unavailable: AtomicBool,
     outlet_active: AtomicBool,
     light_active: AtomicBool,
     light_brightness: AtomicU8,
@@ -81,19 +86,30 @@ async fn spec(
             ]}
         ]}));
     }
-    let kind = KINDS.iter().find(|&&kind| urn(kind) == *ty).unwrap();
-    if *kind == "air-conditioner" {
-        return Json(json!({"type":ty,"services":[
-            {"iid":2,"type":"urn:miot-spec-v2:service:air-conditioner:0","properties":[
+    if *ty == CLIMATE_SPEC || *ty == urn("air-conditioner") {
+        let mut services = vec![
+            json!({"iid":2,"type":"urn:miot-spec-v2:service:air-conditioner:0","properties":[
                 {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]},
                 {"iid":2,"type":"urn:miot-spec-v2:property:mode:0","format":"uint8","access":["read","write"],"value-list":[{"value":5,"description":"Heat"},{"value":9,"description":"Cool"},{"value":2,"description":"Dry"},{"value":3,"description":"Fan"}]},
                 {"iid":4,"type":"urn:miot-spec-v2:property:target-temperature:0","format":"float","unit":"celsius","access":["read","write"],"value-range":[16,31,0.5]}
-            ]},
-            {"iid":4,"type":"urn:miot-spec-v2:service:environment:0","properties":[
-                {"iid":7,"type":"urn:miot-spec-v2:property:temperature:0","format":"float","unit":"celsius","access":["read"]}
-            ]}
-        ]}));
+            ]}),
+        ];
+        let mut ambient = vec![
+            json!({"iid":7,"type":"urn:miot-spec-v2:property:temperature:0","format":"float","unit":"celsius","access":["read"]}),
+        ];
+        if *ty == CLIMATE_SPEC {
+            ambient.push(json!({"iid":9,"type":"urn:miot-spec-v2:property:relative-humidity:0","format":"uint8","unit":"percentage","access":["read"]}));
+            services.push(json!({"iid":3,"type":"urn:miot-spec-v2:service:fan-control:0","properties":[
+                {"iid":2,"type":"urn:miot-spec-v2:property:fan-level:0","format":"uint8","access":["read","write"],"value-list":[{"value":0,"description":"Auto"},{"value":4,"description":"Level4"}]},
+                {"iid":5,"type":"urn:miot-spec-v2:property:vertical-swing:0","format":"bool","access":["read","write"]}
+            ]}));
+        }
+        services.push(
+            json!({"iid":4,"type":"urn:miot-spec-v2:service:environment:0","properties":ambient}),
+        );
+        return Json(json!({"type":ty,"services":services}));
     }
+    let kind = KINDS.iter().find(|&&kind| urn(kind) == *ty).unwrap();
     let props = match *kind {
         "light" => json!([
             {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]},
@@ -139,6 +155,8 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
             let name = if state.renamed.load(SeqCst) && id == "switch" { "renamed switch" } else { id };
             if id.starts_with("fixture-relay.") {
                 json!({"did":id,"name":name,"model":"lumi.ctrl_neutral2.v1","spec_type":RELAY_SPEC,"isOnline":true})
+            } else if id == "air-conditioner" && state.include_climate_options.load(SeqCst) {
+                json!({"did":id,"name":name,"spec_type":CLIMATE_SPEC,"isOnline":true})
             } else { json!({"did":id,"name":name,"spec_type":urn(id),"isOnline":true}) }
         }).chain(std::iter::once(json!({"did":"fixture-relay","name":"Parent relay","model":"lumi.ctrl_neutral2.v1","spec_type":RELAY_SPEC})))
             .chain(state.include_basic_light.load(SeqCst).then(|| json!({"did":"basic-light","name":"Basic light","spec_type":"urn:miot-spec-v2:device:light:0:basic-fixture:1"}))).collect::<Vec<_>>()})),
@@ -167,7 +185,17 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                                 0,
                                 json!(f64::from(state.air_target_half_degrees.load(SeqCst)) / 2.0),
                             ),
+                            ("air-conditioner", 3, 2) => (0, json!(state.air_fan.load(SeqCst))),
+                            ("air-conditioner", 3, 5) => {
+                                (0, json!(state.air_vertical_swing.load(SeqCst)))
+                            }
+                            ("air-conditioner", 4, 7)
+                                if state.air_ambient_unavailable.load(SeqCst) =>
+                            {
+                                (-1, Value::Null)
+                            }
                             ("air-conditioner", 4, 7) => (0, json!(28.0)),
+                            ("air-conditioner", 4, 9) => (0, json!(53)),
                             ("outlet", 2, 1) => (0, json!(state.outlet_active.load(SeqCst))),
                             ("light", 2, 1) => (0, json!(state.light_active.load(SeqCst))),
                             ("light", 2, 2) => (0, json!(state.light_brightness.load(SeqCst))),
@@ -190,9 +218,22 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
             let property = &request["params"][0];
             let did = property["did"].as_str().unwrap();
             let piid = property["piid"].as_u64().unwrap();
-            let channel = if did == "fixture-relay" { 3 } else { 2 };
-            assert_eq!(property["siid"], channel);
+            let siid = property["siid"].as_u64().unwrap();
             let value = &property["value"];
+            if did == "air-conditioner" && siid == 3 {
+                match piid {
+                    2 => state
+                        .air_fan
+                        .store(value.as_u64().unwrap().try_into().unwrap(), SeqCst),
+                    5 => state
+                        .air_vertical_swing
+                        .store(value.as_bool().unwrap(), SeqCst),
+                    _ => panic!("unexpected fan-control property write"),
+                }
+                return envelope(json!([{"did":did,"siid":siid,"piid":piid,"code":0}]));
+            }
+            let channel = if did == "fixture-relay" { 3 } else { 2 };
+            assert_eq!(siid, channel);
             if did == "air-conditioner" {
                 state.air_writes.lock().unwrap().push(piid);
                 if piid == u64::from(state.air_reject_piid.load(SeqCst)) {
@@ -220,6 +261,9 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                     0
                 }
                 ("air-conditioner", 2) => {
+                    if state.include_climate_options.load(SeqCst) {
+                        assert!(state.air_active.load(SeqCst));
+                    }
                     state
                         .air_mode
                         .store(value.as_u64().unwrap().try_into().unwrap(), SeqCst);
@@ -913,6 +957,97 @@ async fn dashboard_controls_light_power_levels_and_mode() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn dashboard_controls_thermostat_native_modes_and_optional_fan() {
+    tokio::time::timeout(Duration::from_secs(12), async {
+        let cloud = Arc::new(Provider::default());
+        cloud.include_climate_options.store(true, SeqCst);
+        cloud.air_mode.store(9, SeqCst);
+        cloud.air_target_half_degrees.store(46, SeqCst);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let fake = Router::new().route("/spec", get(spec)).fallback(post(provider)).with_state(cloud.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
+        let tmp = tempfile::tempdir().unwrap();
+        let manage = fixture_management(&root, &tmp.path().join("state"), Duration::from_secs(3));
+        let app = &manage.router;
+        seed(&manage).await;
+        assert_eq!(call(app, "POST", REFRESH).await.status(), StatusCode::NO_CONTENT);
+        let cards = control_request(app, "controls/power", ORIGIN, json!({"ids":["air-conditioner"]})).await;
+        assert_eq!(switch_json(cards).await, json!([{"id":"air-conditioner","primary":2,"channels":1,"on":false}]));
+
+        let status = || async {
+            let result = control_request(app, "air-conditioners/state", ORIGIN, json!({"id":"air-conditioner"})).await;
+            switch_json(result).await["channels"][0].clone()
+        };
+        let body = |siid, field, value| json!({"id":"air-conditioner","siid":siid,"field":field,"value":value});
+        let send = |siid, field, value| {
+            control_request(app, "air-conditioners/write", ORIGIN, body(siid, field, value))
+        };
+        let take_writes = || std::mem::take(&mut *cloud.air_writes.lock().unwrap());
+        let initial = status().await;
+        assert_eq!(initial["climate"], json!({
+            "temperature":28.0,
+            "humidity":53.0,
+            "target":{"min":16.0,"max":31.0,"step":0.5,"writable":true,"value":23.0},
+            "fan":{"writable":true,"choices":[{"value":0,"name":"Auto"},{"value":4,"name":"Level4"}],"value":0},
+            "vertical_swing":{"writable":true,"value":false},
+            "horizontal_swing":null
+        }));
+        assert_eq!(initial["mode"]["value"], 9);
+        assert_eq!(initial["mode"]["choices"].as_array().unwrap().len(), 4);
+        let result = control_request(app, "air-conditioners/write", "http://elsewhere.invalid", body(2, "mode", json!(5))).await;
+        assert_eq!(result.status(), StatusCode::FORBIDDEN);
+        let result = control_request(app, "switches/write", ORIGIN, body(2, "power", json!(true))).await;
+        assert_eq!(result.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        for (siid, field, value) in [
+            (2, "mode", json!(0)),
+            (2, "target_temperature", json!(23.7)),
+            (2, "target_temperature", json!(31.5)),
+            (2, "fan", json!(3)),
+            (3, "fan", json!(4)),
+            (2, "horizontal_swing", json!(true)),
+        ] {
+            assert_eq!(send(siid, field, value).await.status(), StatusCode::UNPROCESSABLE_ENTITY, "{field}");
+        }
+        assert!(take_writes().is_empty());
+        assert!(!cloud.air_active.load(SeqCst));
+
+        cloud.air_reject_piid.store(1, SeqCst);
+        assert_eq!(send(2, "mode", json!(5)).await.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(take_writes(), [1]);
+        assert!(!cloud.air_active.load(SeqCst));
+        cloud.air_reject_piid.store(2, SeqCst);
+        assert_eq!(send(2, "mode", json!(5)).await.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(take_writes(), [1, 2]);
+        let partial = status().await;
+        assert_eq!(partial["on"], true);
+        assert_eq!(partial["mode"]["value"], 9);
+        cloud.air_reject_piid.store(0, SeqCst);
+
+        for (field, value) in [
+            ("mode", json!(2)),
+            ("fan", json!(4)),
+            ("vertical_swing", json!(true)),
+            ("target_temperature", json!(23.5)),
+        ] {
+            assert_eq!(send(2, field, value).await.status(), StatusCode::NO_CONTENT, "{field}");
+        }
+        assert_eq!(take_writes(), [2, 4]);
+        cloud.air_ambient_unavailable.store(true, SeqCst);
+        let updated = status().await;
+        assert_eq!(updated["mode"]["value"], 2);
+        assert_eq!(updated["climate"]["fan"]["value"], 4);
+        assert_eq!(updated["climate"]["vertical_swing"]["value"], true);
+        assert_eq!(updated["climate"]["target"]["value"], 23.5);
+        assert_eq!(updated["climate"]["temperature"], Value::Null);
+        assert_eq!(send(2, "power", json!(false)).await.status(), StatusCode::NO_CONTENT);
+        assert_eq!(take_writes(), [1]);
+        assert_eq!(status().await["on"], false);
+        server.abort();
+    }).await.unwrap();
 }
 
 #[tokio::test]

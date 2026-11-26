@@ -2,12 +2,17 @@ use serde::Serialize;
 use serde_json::Value;
 use url::Url;
 
-use super::{LightLevel, Role, Spec, SpecProperty, name, spec_body, valid_urn};
+use super::{
+    LightLevel, Role, Service, Spec, SpecProperty,
+    controls::{Setpoint, field},
+    name, spec_body, valid_urn,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ControlKind {
     Switch,
     Light,
+    AirConditioner,
 }
 
 impl ControlKind {
@@ -18,6 +23,7 @@ impl ControlKind {
         match name(urn, "device")? {
             "switch" => Some(Self::Switch),
             "light" => Some(Self::Light),
+            "air-conditioner" => Some(Self::AirConditioner),
             _ => None,
         }
     }
@@ -26,6 +32,7 @@ impl ControlKind {
         match self {
             Self::Switch => "switch",
             Self::Light => "light",
+            Self::AirConditioner => "air-conditioner",
         }
     }
 }
@@ -38,6 +45,23 @@ pub(crate) struct ControlChannel {
     pub(crate) mode: Option<ControlMode>,
     pub(crate) brightness: Option<LevelProperty>,
     pub(crate) color_temperature: Option<LevelProperty>,
+    pub(crate) climate: Option<ClimateControls>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ClimateControls {
+    pub(crate) target: Option<(u16, Setpoint, bool)>,
+    pub(crate) temperature: Option<(u16, u16)>,
+    pub(crate) humidity: Option<(u16, u16)>,
+    pub(crate) fan: Option<(u16, ControlMode)>,
+    pub(crate) vertical_swing: Option<SwingProperty>,
+    pub(crate) horizontal_swing: Option<SwingProperty>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SwingProperty {
+    pub(crate) address: (u16, u16),
+    pub(crate) writable: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -76,11 +100,18 @@ pub(crate) async fn control_channels(
     }
     let mut channels = Vec::new();
     let mut service_ids = std::collections::BTreeSet::new();
-    for service in spec.services {
+    for service in &spec.services {
         if service.iid == 0 || !service_ids.insert(service.iid) {
             return Err(());
         }
-        if name(&service.urn, "service") != Some(kind.service()) {
+        let service_name = name(&service.urn, "service");
+        if service_name != Some(kind.service())
+            && !(kind == ControlKind::AirConditioner
+                && matches!(
+                    service_name,
+                    Some("fan-control" | "environment" | "temperature-sensor" | "humidity-sensor")
+                ))
+        {
             continue;
         }
         let mut property_ids = std::collections::BTreeSet::new();
@@ -91,16 +122,12 @@ pub(crate) async fn control_channels(
         {
             return Err(());
         }
-        let find = |property| {
-            let mut matches = service
-                .properties
-                .iter()
-                .filter(|p| name(&p.urn, "property") == Some(property));
-            matches
-                .next()
-                .filter(|_| matches.next().is_none())
-                .filter(|p| has_access(p, "read"))
-        };
+    }
+    for service in &spec.services {
+        if name(&service.urn, "service") != Some(kind.service()) {
+            continue;
+        }
+        let find = |property| field(service, property, false);
         let Some(on) = find("on").filter(|prop| prop.format == "bool" && has_access(prop, "write"))
         else {
             continue;
@@ -125,10 +152,76 @@ pub(crate) async fn control_channels(
             mode: find("mode").and_then(mode),
             brightness: light_level("brightness", Role::Brightness),
             color_temperature: light_level("color-temperature", Role::ColorTemperature),
+            climate: (kind == ControlKind::AirConditioner)
+                .then(|| climate_controls(service, &spec)),
         });
     }
     channels.sort_by_key(|channel| channel.siid);
     Ok(channels)
+}
+
+fn climate_controls(service: &Service, spec: &Spec) -> ClimateControls {
+    let mut fans = spec
+        .services
+        .iter()
+        .filter(|service| name(&service.urn, "service") == Some("fan-control"));
+    let fan_service = fans.next().filter(|_| fans.next().is_none());
+    let on_main_or_fan = |label| {
+        field(service, label, false)
+            .map(|property| (service.iid, property))
+            .or_else(|| {
+                let fan = fan_service?;
+                Some((fan.iid, field(fan, label, false)?))
+            })
+    };
+    let swing = |label| {
+        let (siid, property) = on_main_or_fan(label)?;
+        (property.format == "bool").then(|| SwingProperty {
+            address: (siid, property.iid),
+            writable: has_access(property, "write"),
+        })
+    };
+    let ambient = |label, unit, sensor| {
+        spec.services
+            .iter()
+            .filter(|service| {
+                name(&service.urn, "service")
+                    .is_some_and(|name| name == "environment" || name == sensor)
+            })
+            .filter_map(|service| {
+                let property = field(service, label, false)?;
+                let numeric = matches!(
+                    property.format.as_str(),
+                    "float"
+                        | "double"
+                        | "uint8"
+                        | "uint16"
+                        | "uint32"
+                        | "uint64"
+                        | "int8"
+                        | "int16"
+                        | "int32"
+                        | "int64"
+                );
+                (numeric && property.unit.as_deref() == Some(unit))
+                    .then_some((service.iid, property.iid))
+            })
+            .min()
+    };
+    ClimateControls {
+        target: field(service, "target-temperature", false).and_then(|property| {
+            Some((
+                property.iid,
+                Setpoint::from_property(property)?,
+                has_access(property, "write"),
+            ))
+        }),
+        temperature: ambient("temperature", "celsius", "temperature-sensor"),
+        humidity: ambient("relative-humidity", "percentage", "humidity-sensor"),
+        fan: on_main_or_fan("fan-level").and_then(|(siid, property)| Some((siid, mode(property)?))),
+        vertical_swing: swing("vertical-swing"),
+        horizontal_swing: swing("horizontal-swing"),
+    }
 }
 
 fn has_access(property: &SpecProperty, access: &str) -> bool {
@@ -138,7 +231,7 @@ fn has_access(property: &SpecProperty, access: &str) -> bool {
 fn mode(property: &SpecProperty) -> Option<ControlMode> {
     if !matches!(
         property.format.as_str(),
-        "uint8" | "uint16" | "uint32" | "int16" | "int32"
+        "uint8" | "uint16" | "uint32" | "int8" | "int16" | "int32"
     ) {
         return None;
     }

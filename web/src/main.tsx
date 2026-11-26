@@ -219,7 +219,7 @@ function App() {
       </div>
       <div className="device-card-name"><strong>{device.name}</strong><small>{device.model || device.id}</small></div>
       {control && <div className="device-card-power">
-        <PowerButton label={powerLabel} on={power?.on ?? null} busy={pendingPower === device.id} disabled={Boolean(pendingPower || pending)} change={value => void setQuickPower(device, value)} />
+        <PowerButton kind={control} label={powerLabel} on={power?.on ?? null} busy={pendingPower === device.id} disabled={Boolean(pendingPower || pending)} change={value => void setQuickPower(device, value)} />
         {power && power.channels > 1 && <small>通道 1</small>}
       </div>}
       <div className="device-card-footer">

@@ -115,6 +115,8 @@ fn operation(method: &Method, path: &str) -> Option<&'static str> {
             Some("inventory_status")
         }
         (&Method::POST, "/api/miot/controls/power") => Some("device_power"),
+        (&Method::POST, "/api/miot/air-conditioners/state") => Some("climate_state"),
+        (&Method::POST, "/api/miot/air-conditioners/write") => Some("climate_write"),
         (&Method::POST, "/api/miot/lights/state") => Some("light_state"),
         (&Method::POST, "/api/miot/lights/write") => Some("light_write"),
         (&Method::POST, "/api/miot/switches/power") => Some("switch_power"),

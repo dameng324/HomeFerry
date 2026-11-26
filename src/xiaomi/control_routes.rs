@@ -22,7 +22,10 @@ use url::Url;
 use super::{Inner, access, complete, devices::relay_route, permit, rotate};
 use crate::{
     inventory::{Error, Snapshot},
-    miot::{self, ControlChannel, ControlKind, LevelProperty, Property, Role},
+    miot::{
+        self, ControlChannel, ControlKind, ControlMode, LevelProperty, Property, Role,
+        SwingProperty,
+    },
 };
 
 const MAX_CARDS: usize = 24;
@@ -95,11 +98,16 @@ pub(super) fn router() -> Router<Arc<Inner>> {
         .route("/api/miot/lights/state", post(state))
         .route("/api/miot/lights/write", post(write))
         .layer(Extension(Scope(Some(ControlKind::Light))));
+    let climate = Router::new()
+        .route("/api/miot/air-conditioners/state", post(state))
+        .route("/api/miot/air-conditioners/write", post(write))
+        .layer(Extension(Scope(Some(ControlKind::AirConditioner))));
     let cards = Router::new()
         .route("/api/miot/controls/power", post(power))
         .layer(Extension(Scope(None)));
     switches
         .merge(lights)
+        .merge(climate)
         .merge(cards)
         .layer(DefaultBodyLimit::max(8 * 1024))
 }
@@ -121,6 +129,10 @@ enum ControlValue {
     Mode { value: u8 },
     Brightness { value: u32 },
     ColorTemperature { value: u32 },
+    TargetTemperature { value: f64 },
+    Fan { value: u8 },
+    VerticalSwing { value: bool },
+    HorizontalSwing { value: bool },
 }
 
 #[derive(Deserialize)]
@@ -149,6 +161,35 @@ struct ChannelView<'a> {
     brightness: Option<LevelView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color_temperature: Option<LevelView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    climate: Option<ClimateView<'a>>,
+}
+
+#[derive(Serialize)]
+struct ClimateView<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<Option<f64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    humidity: Option<Option<f64>>,
+    target: Option<TemperatureView>,
+    fan: Option<ModeView<'a>>,
+    vertical_swing: Option<SwingView>,
+    horizontal_swing: Option<SwingView>,
+}
+
+#[derive(Serialize)]
+struct TemperatureView {
+    min: f64,
+    max: f64,
+    step: f64,
+    writable: bool,
+    value: Option<Value>,
+}
+
+#[derive(Serialize)]
+struct SwingView {
+    writable: bool,
+    value: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -304,7 +345,7 @@ async fn state(
     let fields = channels
         .iter()
         .flat_map(|channel| {
-            [
+            let basic = [
                 Some(channel.power),
                 channel.label,
                 channel.mode.as_ref().map(|mode| mode.piid),
@@ -313,14 +354,30 @@ async fn state(
             ]
             .into_iter()
             .flatten()
-            .map(|piid| target.property(channel.siid, piid))
+            .map(|piid| (channel.siid, piid));
+            let climate = channel.climate.iter().flat_map(|climate| {
+                [
+                    climate.target.map(|(piid, _, _)| (channel.siid, piid)),
+                    climate.temperature,
+                    climate.humidity,
+                    climate.fan.as_ref().map(|(siid, spec)| (*siid, spec.piid)),
+                    climate.vertical_swing.map(|property| property.address),
+                    climate.horizontal_swing.map(|property| property.address),
+                ]
+                .into_iter()
+                .flatten()
+            });
+            basic
+                .chain(climate)
+                .map(|(siid, piid)| target.property(siid, piid))
         })
         .collect();
     let values = read(inner, snapshot.clone(), fields).await?;
     let response = channels
         .into_iter()
         .map(|channel| {
-            let value = |piid| values.get(&target.property(channel.siid, piid));
+            let at = |(siid, piid)| values.get(&target.property(siid, piid));
+            let value = |piid| at((channel.siid, piid));
             let level = |property: LevelProperty| {
                 let (min, max, step) = property.level.native_range();
                 let current = value(property.piid)
@@ -345,17 +402,56 @@ async fn state(
                     .and_then(value)
                     .and_then(Value::as_str)
                     .filter(|name| name.len() <= 160 && !name.chars().any(char::is_control)),
-                mode: channel.mode.as_ref().map(|mode| ModeView {
-                    spec: mode,
-                    value: value(mode.piid)
-                        .and_then(Value::as_u64)
-                        .and_then(|value| u8::try_from(value).ok())
-                        .filter(|value| mode.choices.iter().any(|choice| choice.value == *value)),
+                mode: channel
+                    .mode
+                    .as_ref()
+                    .map(|spec| mode_view(spec, value(spec.piid))),
+                climate: channel.climate.as_ref().map(|climate| {
+                    let number = |address, min, max| {
+                        at(address)
+                            .and_then(Value::as_f64)
+                            .filter(|value| (min..=max).contains(value))
+                    };
+                    let swing = |property: SwingProperty| SwingView {
+                        writable: property.writable,
+                        value: power_value(at(property.address)),
+                    };
+                    ClimateView {
+                        temperature: climate
+                            .temperature
+                            .map(|address| number(address, -100.0, 150.0)),
+                        humidity: climate.humidity.map(|address| number(address, 0.0, 100.0)),
+                        target: climate
+                            .target
+                            .map(|(piid, range, writable)| TemperatureView {
+                                min: range.min,
+                                max: range.max,
+                                step: range.step,
+                                writable,
+                                value: value(piid).and_then(|value| range.observe(value)),
+                            }),
+                        fan: climate
+                            .fan
+                            .as_ref()
+                            .map(|(siid, spec)| mode_view(spec, at((*siid, spec.piid)))),
+                        vertical_swing: climate.vertical_swing.map(swing),
+                        horizontal_swing: climate.horizontal_swing.map(swing),
+                    }
                 }),
             }
         })
         .collect::<Vec<_>>();
     Ok(Json(json!({"channels": response})))
+}
+
+fn mode_view<'a>(spec: &'a ControlMode, value: Option<&Value>) -> ModeView<'a> {
+    ModeView {
+        spec,
+        value: value
+            .and_then(Value::as_u64)
+            .and_then(|value| u8::try_from(value).ok())
+            .filter(|value| spec.choices.iter().any(|choice| choice.value == *value)),
+    }
 }
 
 async fn write(
@@ -370,32 +466,89 @@ async fn write(
         .channels(&profile)
         .find(|channel| channel.siid == request.siid)
         .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    let unsupported = StatusCode::UNPROCESSABLE_ENTITY;
+    let basic = |piid, value| ((channel.siid, piid), value);
     let level_write = |property: Option<LevelProperty>, value| {
         property
             .filter(|property| property.writable && property.level.accepts_native(value))
-            .map(|property| (property.piid, json!(value)))
-            .ok_or(StatusCode::UNPROCESSABLE_ENTITY)
+            .map(|property| basic(property.piid, json!(value)))
+            .ok_or(unsupported)
     };
-    let (piid, value) = match request.command {
-        ControlValue::Power { value } => (channel.power, json!(value)),
+    let mode_write = |siid, spec: &ControlMode, value| {
+        (spec.writable && spec.choices.iter().any(|choice| choice.value == value))
+            .then(|| ((siid, spec.piid), json!(value)))
+            .ok_or(unsupported)
+    };
+    let climate = channel.climate.as_ref();
+    let swing_write = |property: Option<SwingProperty>, value| {
+        property
+            .filter(|property| property.writable)
+            .map(|property| (property.address, json!(value)))
+            .ok_or(unsupported)
+    };
+    let enable = climate.is_some() && matches!(request.command, ControlValue::Mode { .. });
+    let ((siid, piid), value) = match request.command {
+        ControlValue::Power { value } => basic(channel.power, json!(value)),
         ControlValue::Brightness { value } => level_write(channel.brightness, value)?,
         ControlValue::ColorTemperature { value } => level_write(channel.color_temperature, value)?,
-        ControlValue::Mode { value } => {
-            let mode = channel
-                .mode
-                .as_ref()
-                .filter(|mode| {
-                    mode.writable && mode.choices.iter().any(|choice| choice.value == value)
+        ControlValue::Mode { value } => mode_write(
+            channel.siid,
+            channel.mode.as_ref().ok_or(unsupported)?,
+            value,
+        )?,
+        ControlValue::TargetTemperature { value } => {
+            let (piid, range, _) = climate
+                .and_then(|climate| climate.target)
+                .filter(|(_, _, writable)| *writable)
+                .ok_or(unsupported)?;
+            let encoded = range
+                .encode(&json!(value))
+                .filter(|encoded| {
+                    encoded
+                        .as_f64()
+                        .is_some_and(|encoded| (encoded - value).abs() < 1e-6)
                 })
-                .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
-            (mode.piid, json!(value))
+                .ok_or(unsupported)?;
+            basic(piid, encoded)
+        }
+        ControlValue::Fan { value } => {
+            let (siid, spec) = climate
+                .and_then(|climate| climate.fan.as_ref())
+                .ok_or(unsupported)?;
+            mode_write(*siid, spec, value)?
+        }
+        ControlValue::VerticalSwing { value } => {
+            swing_write(climate.and_then(|climate| climate.vertical_swing), value)?
+        }
+        ControlValue::HorizontalSwing { value } => {
+            swing_write(climate.and_then(|climate| climate.horizontal_swing), value)?
         }
     };
-    let key = target.property(channel.siid, piid);
+    let key = target.property(siid, piid);
+    let power = enable.then(|| target.property(channel.siid, channel.power));
     let operation = permit(&inner)?;
     complete(operation, async move {
         check_snapshot(&inner, &snapshot).await?;
         let session = access(&inner).await?;
+        if let Some(power) = power {
+            let rows = inner
+                .cloud
+                .read(&inner.client, &session, std::slice::from_ref(&power))
+                .await
+                .map_err(cloud_status)?;
+            let mut rows = rows.iter().filter(|row| row.key == power);
+            let on = rows
+                .next()
+                .filter(|row| row.code == 0 && rows.next().is_none())
+                .and_then(|row| power_value(row.value.as_ref()));
+            if on != Some(true) {
+                inner
+                    .cloud
+                    .write(&inner.client, &session, &power, &json!(true))
+                    .await
+                    .map_err(cloud_status)?;
+            }
+        }
         inner
             .cloud
             .write(&inner.client, &session, &key, &value)

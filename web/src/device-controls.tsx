@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, explain, HttpError, type ControlKind, type ControlValue, type Device, type DeviceChannel, type DevicePower, type LightLevel } from './api';
+import { Thermostat } from './thermostat';
 
 export function controlKind(device: Device): ControlKind | null {
   if (device.spec_type?.startsWith('urn:miot-spec-v2:device:switch:')) return 'switches';
   if (device.spec_type?.startsWith('urn:miot-spec-v2:device:light:')) return 'lights';
+  if (device.spec_type?.startsWith('urn:miot-spec-v2:device:air-conditioner:')) return 'air-conditioners';
   return null;
 }
 
@@ -97,16 +99,22 @@ export function useDevicePower(enabled: boolean, paused: boolean, layout: string
   return { values, update };
 }
 
-export function PowerButton({ label, on, busy, disabled, change }: {
+export function PowerButton({ kind, label, on, busy, disabled, change }: {
+  kind: ControlKind;
   label: string;
   on: boolean | null;
   busy: boolean;
   disabled: boolean;
   change: (value: boolean) => void;
 }) {
-  return <button type="button" className="power-control" aria-label={label} aria-pressed={on ?? undefined}
+  const check = kind === 'lights';
+  return <button type="button" className={check ? 'power-control power-check' : 'power-control'}
+    role={check ? undefined : 'switch'} aria-label={on === null ? `${label}，状态未知` : label}
+    aria-checked={check ? undefined : on ?? false} aria-pressed={check ? on ?? undefined : undefined}
     disabled={disabled || busy || on === null} onClick={() => change(!on)}>
-    <span className="power-track" data-on={on === true} aria-hidden="true"><span /></span>
+    {check
+      ? <span className="power-check-mark" aria-hidden="true">{on === true ? '✓' : ''}</span>
+      : <span className="power-track" data-on={on === true} aria-hidden="true"><span /></span>}
     <span>{busy ? '处理中…' : on === null ? '状态未知' : on ? '开' : '关'}</span>
   </button>;
 }
@@ -135,6 +143,7 @@ function LightAdjustment({ level, label, unit, disabled, apply }: {
 
 function changeChannel(channel: DeviceChannel, command: ControlValue, acknowledged: boolean): DeviceChannel {
   if (command.field === 'power') return { ...channel, on: acknowledged ? command.value : null };
+  if (command.field !== 'mode' && command.field !== 'brightness' && command.field !== 'color_temperature') return channel;
   const level = channel[command.field];
   if (!level) return channel;
   return { ...channel, [command.field]: { ...level, value: acknowledged ? command.value : null } };
@@ -209,9 +218,17 @@ export function DeviceDialog({ device, kind, close, onPower }: {
     } catch (cause) {
       setError(controlError(cause));
     } finally {
-      const next = channels.map(value => value.siid === channel.siid ? changeChannel(value, command, acknowledged) : value);
-      setChannels(next);
-      if (command.field === 'power') publishPower(next);
+      if (kind === 'air-conditioners') {
+        if (command.field === 'power' || command.field === 'mode') {
+          publishPower(channels.map(value => value.siid === channel.siid ? { ...value, on: null } : value));
+        }
+        setReading(true);
+        setAttempt(value => value + 1);
+      } else {
+        const next = channels.map(value => value.siid === channel.siid ? changeChannel(value, command, acknowledged) : value);
+        setChannels(next);
+        if (command.field === 'power') publishPower(next);
+      }
       setPending(null);
     }
   }
@@ -235,10 +252,14 @@ export function DeviceDialog({ device, kind, close, onPower }: {
       {channels?.map((channel, index) => {
         const name = channel.label || (kind === 'lights' && channels.length === 1 ? '灯光' : `通道 ${index + 1}`);
         const disabled = reading || pending !== null;
+        if (channel.climate) {
+          return <Thermostat key={channel.siid} channel={channel} climate={channel.climate} disabled={disabled}
+            apply={command => void apply(channel, command)} />;
+        }
         return <section className="device-channel" key={channel.siid}>
           <div className="device-channel-heading">
             <h3>{name}</h3>
-            <PowerButton label={`${name}电源`} on={channel.on} busy={pending === channel.siid} disabled={disabled} change={value => void apply(channel, { field: 'power', value })} />
+            <PowerButton kind={kind} label={`${name}电源`} on={channel.on} busy={pending === channel.siid} disabled={disabled} change={value => void apply(channel, { field: 'power', value })} />
           </div>
           {channel.brightness && <LightAdjustment key={`brightness:${attempt}:${channel.brightness.value}`} level={channel.brightness} label="亮度" unit="%" disabled={disabled}
             apply={value => void apply(channel, { field: 'brightness', value })} />}

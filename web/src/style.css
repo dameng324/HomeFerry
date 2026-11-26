@@ -112,6 +112,10 @@ select { padding: .47rem; border: 1px solid #cbdadf; border-radius: 8px; min-hei
 .power-track { display: inline-flex; align-items: center; width: 30px; height: 18px; padding: 2px; border-radius: 12px; background: #697c82; }
 .power-track[data-on="true"] { background: #087c6e; justify-content: flex-end; }
 .power-track span { display: block; width: 14px; height: 14px; border-radius: 50%; background: white; }
+.power-check { padding-inline: .5rem; border: 1px solid #cbdadf; border-radius: 8px; background: #fff; }
+.power-check-mark { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid #697c82; border-radius: 4px; font-weight: 750; line-height: 1; }
+.power-check[aria-pressed="true"] { color: #684402; background: #fff5d9; border-color: #e5bb5f; }
+.power-check[aria-pressed="true"] .power-check-mark { border-color: #795009; color: #fff; background: #795009; }
 .device-dialog { margin: auto; width: min(520px, calc(100% - 2rem)); max-height: min(85vh, 720px); padding: 0; overflow: auto; border: 1px solid var(--edge); border-radius: 14px; background: white; color: inherit; box-shadow: 0 20px 60px #153e422e; }
 .device-dialog::backdrop { background: #142c38a3; }
 .device-dialog-heading, .device-dialog-footer { padding: .9rem 1rem; display: flex; align-items: flex-start; gap: .75rem; }
@@ -126,6 +130,23 @@ select { padding: .47rem; border: 1px solid #cbdadf; border-radius: 8px; min-hei
 .device-channel h3 { font-size: .95rem; overflow-wrap: anywhere; }
 .device-channel-mode { font-size: .84rem; }
 .device-channel-mode select { max-width: 68%; }
+.thermostat { display: grid; gap: .85rem; }
+.thermostat-display { display: grid; justify-items: center; gap: .75rem; padding: 1rem .6rem; border-radius: 12px; background: #f3f6f7; color: #273e49; }
+.thermostat-display[data-tone="cool"] { color: #1d527d; background: #eaf4fd; }
+.thermostat-display[data-tone="heat"] { color: #8c3c11; background: #fff1e6; }
+.thermostat-display[data-tone="dry"] { color: #37576f; background: #edf3f7; }
+.thermostat-display:is([data-tone="fan"], [data-tone="auto"]) { color: #1c6056; background: #edf7f3; }
+.thermostat-target { display: grid; justify-items: center; gap: .45rem; font-size: .84rem; }
+.thermostat-stepper { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: clamp(.3rem, 2vw, 1rem); }
+.thermostat-stepper output { min-width: 4.25em; text-align: center; font-size: clamp(1.65rem, 7vw, 2.8rem); font-variant-numeric: tabular-nums; font-weight: 700; }
+.thermostat-stepper button { width: 44px; height: 44px; border: 1px solid var(--edge); border-radius: 50%; color: inherit; background: white; font-size: 1.45rem; }
+.thermostat-readings { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.1rem; font-size: .84rem; font-variant-numeric: tabular-nums; }
+.thermostat-readings:empty { display: none; }
+.thermostat-modes { display: flex; flex-wrap: wrap; gap: .4rem; }
+.thermostat-modes button { flex: 1 1 auto; min-height: 40px; padding: .35rem .7rem; border: 1px solid var(--edge); border-radius: 9px; background: white; font-size: .85rem; }
+.thermostat-modes button[aria-pressed="true"] { border-color: var(--teal); background: #e7f3ef; color: var(--teal); font-weight: 700; }
+.thermostat-options { display: grid; gap: .55rem; border: 1px solid var(--edge); border-radius: 9px; padding: .6rem .75rem; }
+.thermostat-options input { accent-color: var(--teal); }
 .device-level { display: flex; align-items: center; gap: .65rem; }
 .device-level-label { display: grid; flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .2rem .55rem; font-size: .84rem; }
 .device-level-label output { color: var(--muted); font-variant-numeric: tabular-nums; }
