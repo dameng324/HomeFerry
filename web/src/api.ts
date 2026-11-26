@@ -1,0 +1,96 @@
+export type AccountStatus = 'disconnected' | 'authorizing' | 'authorized';
+export type Region = 'cn' | 'de' | 'sg' | 'us' | 'ru' | 'i2';
+export type InventoryStatus = 'disconnected' | 'empty' | 'ready' | 'stale';
+
+export interface Bridge {
+  mode: 'live' | 'synthetic';
+  address: string;
+  advertise: boolean;
+  paired: boolean;
+  accessories: number;
+  published_devices: string[];
+  revision: number;
+  last_read_revision: number | null;
+}
+
+export interface Management {
+  version: string;
+  hap: Bridge | null;
+}
+
+export interface Home {
+  id: string;
+  name: string;
+  shared: boolean;
+  rooms: { id: string; name: string | null }[];
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  model: string | null;
+  spec_type: string | null;
+  online: boolean | null;
+  directly_shared: boolean;
+  locations: { home_id: string; room_id: string | null }[];
+}
+
+export interface Inventory {
+  status: InventoryStatus;
+  refreshing: boolean;
+  last_error: string | null;
+  snapshot: { region: string; fetched_at: number; homes: Home[]; devices: Device[] } | null;
+}
+
+export interface Selection {
+  enabled: boolean;
+  selected: string[];
+  selectable: string[];
+  limit: number;
+}
+
+export class HttpError extends Error {
+  constructor(readonly status: number, readonly requestId: string | null) { super(`HTTP ${status}`); }
+}
+
+async function request(path: string, init?: RequestInit) {
+  const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init });
+  if (!response.ok) throw new HttpError(response.status, response.headers.get('X-HomeFerry-Request-Id'));
+  return response;
+}
+
+export const api = {
+  management: (): Promise<Management> => request('/api/management/status').then(r => r.json()),
+  refreshHomeKit: () => request('/api/management/hap/refresh', { method: 'POST' }),
+  resetHomeKitPairings: () => request('/api/management/hap/reset-pairings', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
+  }),
+  homeKitSetupQr: (signal: AbortSignal) => request('/api/management/hap/setup-qr', { method: 'POST', signal }).then(r => r.blob()),
+  account: (): Promise<{ status: AccountStatus }> => request('/api/miot/auth/status').then(r => r.json()),
+  inventory: (): Promise<Inventory> => request('/api/miot/inventory').then(r => r.json()),
+  selection: (): Promise<Selection> => request('/api/miot/inventory/selection').then(r => r.json()),
+  refreshInventory: () => request('/api/miot/inventory/refresh', { method: 'POST' }),
+  beginQr: (region: Region) => request('/api/miot/auth/qr/start', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ region }),
+  }),
+  pollQr: (signal: AbortSignal): Promise<{ status: AccountStatus }> => request('/api/miot/auth/qr/poll', { method: 'POST', signal }).then(r => r.json()),
+  refreshAccount: () => request('/api/miot/auth/refresh', { method: 'POST' }),
+  unlink: () => request('/api/miot/auth/unlink', { method: 'POST' }),
+  select: (id: string, selected: boolean) => request('/api/miot/inventory/selection', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, selected }),
+  }),
+};
+
+export function explain(error: unknown): string {
+  if (!(error instanceof HttpError)) return '无法连接 HomeFerry，请确认服务仍在运行。';
+  switch (error.status) {
+    case 400: return '请求无效，设备可能已从清单中移除。';
+    case 401: return '授权不可用或已过期，请检查米家账号状态。';
+    case 403: return '请求未获允许，请使用本机控制台并确认米家应用权限。';
+    case 410: return '扫码会话已过期，请重新获取二维码。';
+    case 409: return '当前有操作正在运行，或已达到设备选择上限，请稍后再试。';
+    case 429: return '米家暂时限制了请求频率，请稍后重试。';
+    case 502: return '未能取得完整的米家响应；如果有上次的清单，仍会保留。';
+    default: return `请求未成功（${error.message}）。`;
+  }
+}

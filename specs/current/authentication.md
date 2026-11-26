@@ -1,0 +1,18 @@
+# Xiaomi Account Authorization
+
+HomeFerry connects to one Xiaomi account at a time. The dashboard presents a QR code from Xiaomi's account service and waits for phone approval. The region selected during sign-in determines the cloud gateway. Inventory and device control use the resulting Xiaomi account session and signed MIoT requests.
+
+Open **Connections** in the local dashboard and choose the region configured in Xiaomi Home. Start QR sign-in and approve the request from a phone signed into Xiaomi.
+
+| Local path | Behavior |
+| --- | --- |
+| `POST /api/miot/auth/qr/start` | Creates a QR challenge for the requested region and sets an HttpOnly browser cookie. |
+| `GET /api/miot/auth/qr/image` | Serves a no-store PNG to the browser that initiated the active challenge. |
+| `POST /api/miot/auth/qr/poll` | Waits up to eight seconds and reports `authorizing` or `authorized`. A missing, expired or unmatched challenge returns `410`. |
+| `GET /api/miot/auth/status` | Reports `disconnected`, `authorizing` or `authorized`. |
+| `POST /api/miot/auth/refresh` | Renews a saved session. |
+| `POST /api/miot/auth/unlink` | Removes local credentials and cancels pending approval. |
+
+HomeFerry stores the session and account link in `HOMEFERRY_STATE_DIR/xiaomi-session.redb`. Renewal preserves the account link. An invalid renewal requires another scan. The bridge can renew a session after a read or inventory request is rejected. Unlink leaves provider-side authorization management to Xiaomi. Keep the state directory and its backups private.
+
+Management uses the exact loopback Host and requires the local Origin for mutations. Provider requests use verified TLS, bounded responses and fixed or validated destinations. [Diagnostics](diagnostics.md)

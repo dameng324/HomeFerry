@@ -1,0 +1,11 @@
+target/
+/node_modules/
+/web/node_modules/
+/web/dist/
+/data/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store

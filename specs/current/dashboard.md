@@ -1,0 +1,28 @@
+# Windows Web Dashboard
+
+The React, TypeScript, Vite and Tailwind frontend is in `web/`. Build it on native Windows with Node.js 22.12 or newer, then start the Rust service. A Cargo release build embeds the generated assets; the executable does not need Node.js, WSL, Docker or the `web/dist` folder at runtime.
+
+```powershell
+npm ci --prefix web
+npm run build --prefix web
+cargo run --locked --release
+```
+
+Open `http://127.0.0.1:8080/` and choose **Connections** to start QR sign-in. Use the configured `HOMEFERRY_PORT` if different. A Rust-only build without generated web assets serves a setup message at `/` and retains the diagnostic APIs. [Account authorization](authentication.md)
+
+## Live account readiness
+
+The Windows acceptance instance completed Xiaomi QR sign-in, loaded device inventory, and paired with an iPhone. A Windows host and iPhone must share a trusted private network for mDNS. Management remains on loopback. For failures, record the displayed diagnostic ID and consult the local logs. [Diagnostics](diagnostics.md)
+
+## Device browsing
+
+The Devices page groups the snapshot by Xiaomi home and room. Each room has a grid of device cards with online status and a bridge selection action. Selected cards show whether the live bridge has published the device. A device appears in each of its rooms, with one selection shared by its rows. Overall totals count each device once. Devices with only a home placement appear under **Unassigned room**. Devices with no home appear under **Directly shared** or **Unassigned home** in the all-homes view. Search by name, model or ID and combine it with the home and selected-only filters.
+
+## HTTP contract
+
+- `GET /` loads the dashboard. Static assets are embedded and served from `/ui-assets/`. `GET /api/management/status` reports service version and HAP address, mode, pairing flag, published accessory count, published device IDs, current revision and the last revision served to a paired controller in this process when active. No setup codes, tokens or provider URLs are returned.
+- `POST /api/management/hap/setup-qr` returns a no-store `image/png` for the unpaired advertised bridge. The exact local Host and Origin are required. The Connections page displays the image on request and hides it when pairing completes.
+- `POST /api/management/hap/refresh` increments the configuration revision for an advertised bridge. `POST /api/management/hap/reset-pairings` with `{ "confirm": true }` clears controller pairings and restores the setup QR when advertising is on. Both require the local Host and Origin.
+- `GET /api/miot/inventory/selection` reports whether selection is available, selected IDs, selectable IDs and the limit. `POST` with `{ "id": "device-id", "selected": true }` updates existing selection and returns `204`. Inventory configuration is required for both routes.
+- The dashboard starts, displays and polls a browser-bound QR challenge using `/api/miot/auth/qr/`.
+- Management routes require the local Host. Account and inventory mutations also require the exact local Origin. This UI is for the local operator.

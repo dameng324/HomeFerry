@@ -1,0 +1,683 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, RwLock},
+    time::Duration,
+};
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::time::{Instant, MissedTickBehavior};
+use url::Url;
+
+use super::{
+    model::{Change, Graph, information},
+    store::Store,
+};
+use crate::{
+    miot::{self, Capability, Kind, Mapped, Profile, Role},
+    xiaomi::{Devices, ReadError},
+};
+
+mod controls;
+
+use controls::{Encoding, SERVICE_IID};
+pub(super) use controls::{HVAC_MODE_IID, HVAC_TEMP_IID, HVAC_UNITS_IID};
+
+const STALE: Duration = Duration::from_secs(30);
+const RETRY_SPEC: Duration = Duration::from_secs(60);
+const INVENTORY_PERIOD: Duration = Duration::from_secs(180);
+const SPEC_CACHE: usize = 128;
+#[cfg(not(test))]
+const POLL: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const POLL: Duration = Duration::from_millis(250);
+
+pub(super) struct Live {
+    state: RwLock<State>,
+    devices: Devices,
+    restored_fingerprint: Option<[u8; 32]>,
+}
+
+#[derive(Default)]
+struct State {
+    layout: BTreeMap<u64, Mapped>,
+    observations: BTreeMap<miot::Property, Observation>,
+    display_units: BTreeMap<u64, u8>,
+}
+
+struct Observation {
+    value: Value,
+    updated: Instant,
+}
+
+pub(super) struct WriteTarget {
+    key: String,
+    urn: String,
+    property: miot::Property,
+    encoding: Encoding,
+    light: bool,
+}
+
+pub(super) struct CommandResponse {
+    pub(super) iid: u64,
+    pub(super) value: Option<Value>,
+}
+
+impl WriteTarget {
+    pub(super) fn same_light_service(&self, other: &Self) -> bool {
+        self.light
+            && other.light
+            && self.key == other.key
+            && self.urn == other.urn
+            && self.property.siid == other.property.siid
+    }
+
+    pub(super) fn is_light(&self) -> bool {
+        self.light
+    }
+    pub(super) fn encode(&self, value: &Value) -> Option<(Value, Value)> {
+        let payload = self.encoding.encode(value)?;
+        let response = self
+            .encoding
+            .observed(&payload)
+            .unwrap_or_else(|| value.clone());
+        Some((payload, response))
+    }
+}
+
+impl Live {
+    pub(super) async fn new(devices: Devices, store: &Store) -> Self {
+        let (layout, restored_fingerprint) = store.saved_catalog(devices.link().await);
+        Self {
+            devices,
+            restored_fingerprint,
+            state: RwLock::new(State {
+                layout,
+                ..State::default()
+            }),
+        }
+    }
+
+    pub(super) fn count(&self) -> usize {
+        self.state.read().expect("HAP graph lock").layout.len()
+    }
+
+    pub(super) fn published_devices(&self) -> Vec<String> {
+        self.state
+            .read()
+            .expect("HAP graph lock")
+            .layout
+            .values()
+            .filter_map(|device| device.key.split_once('/').map(|(_, id)| id.to_owned()))
+            .collect()
+    }
+
+    pub(super) fn catalog(&self, bridge_id: &str) -> Vec<Value> {
+        let state = self.state.read().expect("HAP graph lock");
+        state.layout.iter().map(|(&aid, mapped)| {
+            let mut services = vec![information(&mapped.name, &format!("{bridge_id}-{aid}"))];
+            if let Some(group) = &mapped.controls {
+                let chars: Vec<_> = controls::characteristics(group, state.units(aid), |key| state.value(key)).iter().map(|c| c.json()).collect();
+                services.push(json!({"iid":SERVICE_IID,"type":controls::service_type(group),"primary":true,"characteristics":chars}));
+            }
+            for (index, cap) in mapped.capabilities.iter().filter(|cap| cap.level.is_none()).enumerate() {
+                let base = iid(cap);
+                let (service, ty, format, meta) = match cap.kind {
+                    Kind::Switch => ("49", "25", "bool", json!({})),
+                    Kind::Outlet => ("47", "25", "bool", json!({})),
+                    Kind::Light => ("43", "25", "bool", json!({})),
+                    Kind::Temperature => ("8A", "11", "float", json!({"unit":"celsius","minValue":-100,"maxValue":100,"minStep":0.1})),
+                    Kind::Humidity => ("82", "10", "float", json!({"unit":"percentage","minValue":0,"maxValue":100,"minStep":0.1})),
+                };
+                let value = state.observations.get(&cap.property).filter(|obs| obs.updated.elapsed() < STALE).map(|obs| &obs.value);
+                let mut characteristic = json!({"iid":base+1,"type":ty,"format":format,"perms":if cap.writable { vec!["pr","pw","ev"] } else { vec!["pr","ev"] }});
+                if let (Some(fields), Some(meta)) = (characteristic.as_object_mut(), meta.as_object()) { fields.extend(meta.clone()); }
+                if let Some(value) = value { characteristic["value"] = value.clone(); }
+                let mut chars = vec![characteristic];
+                if cap.kind == Kind::Outlet {
+                    let mut in_use = json!({"iid":base+2,"type":"26","format":"bool","perms":["pr","ev"]});
+                    if let Some(value) = value { in_use["value"] = value.clone(); }
+                    chars.push(in_use);
+                }
+                if cap.kind == Kind::Light {
+                    for adjustment in mapped.capabilities.iter().filter(|candidate| candidate.property.siid == cap.property.siid) {
+                        let Some(level) = adjustment.level else { continue; };
+                        let (min, max) = level.hap_range();
+                        let (ty, format, unit) = match level.role {
+                            Role::Brightness => ("8", "int", Some("percentage")),
+                            Role::ColorTemperature => ("CE", "uint32", None),
+                            _ => continue,
+                        };
+                        let mut item = json!({"iid":iid(adjustment)+1,"type":ty,"format":format,"perms":["pr","pw","ev"],"minValue":min,"maxValue":max,"minStep":1});
+                        if let Some(unit) = unit { item["unit"] = json!(unit); }
+                        if let Some(value) = state.value(&adjustment.property) { item["value"] = value.clone(); }
+                        chars.push(item);
+                    }
+                }
+                services.push(json!({"iid":base,"type":service,"primary":index == 0 && mapped.controls.is_none(),"characteristics":chars}));
+            }
+            json!({"aid":aid,"services":services})
+        }).collect()
+    }
+
+    pub(super) fn capability(&self, aid: u64, id: u64) -> Option<Option<WriteTarget>> {
+        let state = self.state.read().ok()?;
+        let device = state.layout.get(&aid)?;
+        let bind = |property: &miot::Property, encoding, light| WriteTarget {
+            key: device.key.clone(),
+            urn: device.urn.clone(),
+            property: property.clone(),
+            encoding,
+            light,
+        };
+        if id > SERVICE_IID {
+            let group = device.controls.as_ref()?;
+            return controls::characteristics(group, state.units(aid), |_| None)
+                .into_iter()
+                .find(|item| item.iid == id)
+                .map(|item| {
+                    item.control
+                        .map(|(property, encoding)| bind(property, encoding, false))
+                });
+        }
+        device.capabilities.iter().find_map(|cap| {
+            let base = iid(cap);
+            if id == base + 1 || (cap.kind == Kind::Outlet && id == base + 2) {
+                Some((cap.writable && id == base + 1).then(|| {
+                    bind(
+                        &cap.property,
+                        cap.level
+                            .map_or(Encoding::Scalar(cap.role), Encoding::LightLevel),
+                        cap.kind == Kind::Light,
+                    )
+                }))
+            } else {
+                None
+            }
+        })
+    }
+
+    pub(super) async fn write(
+        &self,
+        target: WriteTarget,
+        payload: Value,
+        graph: &Graph,
+        source: u64,
+    ) -> Result<(), ReadError> {
+        let count = self
+            .devices
+            .write_properties(
+                target.key,
+                target.urn,
+                vec![(target.property.clone(), payload.clone())],
+            )
+            .await?;
+        if count == 0 {
+            return Err(ReadError::Offline);
+        }
+        self.update(graph, [(target.property, Some(payload))], source);
+        Ok(())
+    }
+
+    pub(super) async fn write_light(
+        &self,
+        writes: Vec<(u64, WriteTarget, &Value)>,
+        graph: &Graph,
+        source: u64,
+    ) -> Option<Result<Vec<CommandResponse>, ReadError>> {
+        let (_, first, _) = writes.first()?;
+        let (key, urn) = (first.key.clone(), first.urn.clone());
+        let mut seen = BTreeSet::new();
+        let mut entries = Vec::new();
+        for (iid, target, value) in writes {
+            if !seen.insert(iid) || seen.len() > 3 {
+                return None;
+            }
+            let (payload, response) = target.encode(value)?;
+            let order = match (&target.encoding, payload.as_bool()) {
+                (Encoding::Scalar(Role::Power), Some(true)) => 0,
+                (Encoding::Scalar(Role::Power), Some(false)) => 2,
+                _ => 1,
+            };
+            entries.push((order, iid, target.property, payload, response));
+        }
+        entries.sort_by_key(|(order, ..)| *order);
+        let commands = entries
+            .iter()
+            .map(|(_, _, property, value, _)| (property.clone(), value.clone()))
+            .collect::<Vec<_>>();
+        let count = match self.devices.write_properties(key, urn, commands).await {
+            Ok(count) => count,
+            Err(error) => return Some(Err(error)),
+        };
+        self.update(
+            graph,
+            entries
+                .iter()
+                .take(count)
+                .map(|(_, _, property, value, _)| (property.clone(), Some(value.clone()))),
+            source,
+        );
+        Some(Ok(entries
+            .into_iter()
+            .enumerate()
+            .map(|(index, (_, iid, _, _, value))| CommandResponse {
+                iid,
+                value: (index < count).then_some(value),
+            })
+            .collect()))
+    }
+
+    pub(super) fn is_thermostat(&self, aid: u64) -> bool {
+        self.state
+            .read()
+            .expect("HAP graph lock")
+            .thermostat(aid)
+            .is_some()
+    }
+
+    pub(super) fn set_display_units(
+        &self,
+        aid: u64,
+        value: &Value,
+        graph: &Graph,
+        source: u64,
+    ) -> bool {
+        let Some(units) = value.as_u64().filter(|&units| units <= 1) else {
+            return false;
+        };
+        let mut state = self.state.write().expect("HAP graph lock");
+        if state.thermostat(aid).is_none() {
+            return false;
+        }
+        if state.units(aid) != units as u8 {
+            state.display_units.insert(aid, units as u8);
+            let _ = graph.changes.send(Change {
+                aid,
+                iid: HVAC_UNITS_IID,
+                value: value.clone(),
+                source,
+            });
+        }
+        true
+    }
+
+    pub(super) async fn write_thermostat(
+        &self,
+        aid: u64,
+        writes: &[(u64, &Value)],
+        graph: &Graph,
+        source: u64,
+    ) -> Option<Result<Vec<CommandResponse>, ReadError>> {
+        let (key, urn, plan) = {
+            let state = self.state.read().expect("HAP graph lock");
+            let device = state.thermostat(aid)?;
+            let plan =
+                controls::climate_plan(device.controls.as_ref()?, writes, |key| state.value(key))?;
+            (device.key.clone(), device.urn.clone(), plan)
+        };
+        let count = match self
+            .devices
+            .write_properties(key, urn, plan.commands.clone())
+            .await
+        {
+            Ok(count) => count,
+            Err(error) => return Some(Err(error)),
+        };
+        self.update(
+            graph,
+            plan.commands
+                .into_iter()
+                .take(count)
+                .map(|(key, value)| (key, Some(value))),
+            source,
+        );
+        Some(Ok(plan
+            .responses
+            .into_iter()
+            .map(|(iid, needed, value)| CommandResponse {
+                iid,
+                value: (count >= needed).then_some(value),
+            })
+            .collect()))
+    }
+
+    pub(super) async fn run(&self, graph: &Graph, store: &Arc<Store>, spec_url: &Url) {
+        let Ok(client) = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .timeout(Duration::from_secs(3))
+            .build()
+        else {
+            return;
+        };
+        let mut catalogs = BTreeMap::<String, (Profile, Instant)>::new();
+        let mut layout_hash = self.restored_fingerprint;
+        let mut next_inventory = Instant::now();
+        let mut next_read = Instant::now();
+        let mut poll = tokio::time::interval(POLL);
+        poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            poll.tick().await;
+            if Instant::now() >= next_inventory {
+                next_inventory = Instant::now() + INVENTORY_PERIOD;
+                self.devices.inventory().await;
+            }
+            let link = self.devices.link().await;
+            let Some(chosen) = self.devices.chosen().await else {
+                continue;
+            };
+            let mut mapped = Vec::new();
+            let mut resolving = false;
+            for (did, device) in chosen {
+                if !miot::valid_urn(&device.urn) {
+                    continue;
+                }
+                if catalogs
+                    .get(&device.urn)
+                    .is_none_or(|(_, until)| *until <= Instant::now())
+                {
+                    // Resolve at most one uncached spec per polling pass.
+                    let cached = catalogs.remove(&device.urn);
+                    if catalogs.len() >= SPEC_CACHE
+                        && let Some(key) = catalogs.keys().next().cloned()
+                    {
+                        catalogs.remove(&key);
+                    }
+                    let (caps, age) = match miot::spec(&client, spec_url, &device.urn).await {
+                        Ok(caps) => (caps, Duration::from_secs(86400)),
+                        Err(()) => (cached.map(|entry| entry.0).unwrap_or_default(), RETRY_SPEC),
+                    };
+                    catalogs.insert(device.urn.clone(), (caps, Instant::now() + age));
+                    // Retain the last announced topology during spec discovery.
+                    resolving = true;
+                    break;
+                }
+                let mut profile = catalogs[&device.urn].0.clone();
+                profile.attach(&did);
+                if let Some(channel) = device.switch_channel {
+                    profile
+                        .capabilities
+                        .retain(|cap| cap.property.siid == channel && cap.property.piid == 1);
+                }
+                if !profile.capabilities.is_empty() || profile.controls.is_some() {
+                    let name = device
+                        .name
+                        .chars()
+                        .filter(|ch| !ch.is_control())
+                        .take(100)
+                        .collect::<String>();
+                    mapped.push(Mapped {
+                        key: device.key,
+                        urn: device.urn,
+                        name: if name.trim().is_empty() {
+                            "HomeFerry device".into()
+                        } else {
+                            name
+                        },
+                        capabilities: profile.capabilities,
+                        controls: profile.controls,
+                    });
+                }
+            }
+            if !resolving && self.devices.link().await == link {
+                self.publish(graph, store, mapped, link, &mut layout_hash)
+                    .await;
+            }
+            if Instant::now() < next_read {
+                continue;
+            }
+            let Some((scope, keys)) = self.poll_keys() else {
+                continue;
+            };
+            if keys.is_empty() {
+                continue;
+            }
+            match self.devices.read(scope, keys.clone()).await {
+                Err(ReadError::Busy) => (),
+                Err(ReadError::Offline) => {
+                    tracing::warn!(
+                        properties = keys.len(),
+                        "HAP cloud property poll failed; backing off"
+                    );
+                    next_read = Instant::now() + Duration::from_secs(30);
+                    self.update(graph, keys.into_iter().map(|key| (key, None)), 0)
+                }
+                Ok(rows) => {
+                    let mut values = BTreeMap::new();
+                    for row in rows {
+                        let value = if row.code == 0 { row.value } else { None };
+                        match values.entry(row.key) {
+                            std::collections::btree_map::Entry::Vacant(v) => {
+                                v.insert(value);
+                            }
+                            std::collections::btree_map::Entry::Occupied(mut v) => {
+                                v.insert(None);
+                            }
+                        }
+                    }
+                    self.update(
+                        graph,
+                        keys.into_iter().map(|key| {
+                            let value = values.remove(&key).flatten();
+                            (key, value)
+                        }),
+                        0,
+                    );
+                }
+            }
+        }
+    }
+
+    fn poll_keys(&self) -> Option<(String, Vec<miot::Property>)> {
+        let state = self.state.read().ok()?;
+        let scope = state
+            .layout
+            .values()
+            .next()?
+            .key
+            .split_once('/')?
+            .0
+            .to_owned();
+        let keys: BTreeSet<_> = state
+            .layout
+            .values()
+            .flat_map(properties)
+            .cloned()
+            .collect();
+        Some((scope, keys.into_iter().collect()))
+    }
+
+    async fn publish(
+        &self,
+        graph: &Graph,
+        store: &Arc<Store>,
+        mut devices: Vec<Mapped>,
+        link: Option<[u8; 16]>,
+        previous: &mut Option<[u8; 32]>,
+    ) {
+        devices.sort_by(|a, b| a.key.cmp(&b.key));
+        let shape: Vec<_> = devices
+            .iter()
+            .map(|d| (&d.key, &d.name, &d.urn, &d.capabilities, &d.controls))
+            .collect();
+        let Ok(bytes) = serde_json::to_vec(&(link, shape)) else {
+            return;
+        };
+        let fingerprint: [u8; 32] = Sha256::digest(bytes).into();
+        if *previous == Some(fingerprint) {
+            return;
+        }
+        let Ok(layout) = store.catalog(devices, link, fingerprint).await else {
+            tracing::warn!("cannot publish HAP topology");
+            return;
+        };
+        let mut state = self.state.write().expect("HAP graph lock");
+        let previous_keys: BTreeSet<_> = state
+            .layout
+            .values()
+            .map(|device| device.key.as_str())
+            .collect();
+        let keys: BTreeSet<_> = layout
+            .values()
+            .filter(|device| {
+                previous_keys.contains(device.key.as_str())
+                    && state
+                        .layout
+                        .values()
+                        .any(|previous| previous.key == device.key && previous.urn == device.urn)
+            })
+            .flat_map(properties)
+            .cloned()
+            .collect();
+        tracing::info!(
+            accessories = layout.len(),
+            curtains = layout
+                .values()
+                .filter(|device| matches!(
+                    device.controls,
+                    Some(miot::ControlGroup::Curtain { .. })
+                ))
+                .count(),
+            air_conditioners = layout
+                .values()
+                .filter(|device| matches!(
+                    device.controls,
+                    Some(miot::ControlGroup::AirConditioner { .. })
+                ))
+                .count(),
+            revision = store.revision(),
+            "HAP topology published"
+        );
+        state.layout = layout;
+        state.observations.retain(|key, _| keys.contains(key));
+        drop(state);
+        *previous = Some(fingerprint);
+        graph.topology_changed.send_replace(store.revision());
+    }
+
+    fn update(
+        &self,
+        graph: &Graph,
+        values: impl IntoIterator<Item = (miot::Property, Option<Value>)>,
+        source: u64,
+    ) {
+        let mut state = self.state.write().expect("HAP graph lock");
+        let before = state.group_values();
+        for (property, value) in values {
+            let basic = state.layout.iter().find_map(|(&aid, d)| {
+                d.capabilities
+                    .iter()
+                    .find(|c| c.property == property)
+                    .map(|cap| (aid, cap.clone()))
+            });
+            let grouped = state
+                .layout
+                .values()
+                .filter_map(|device| device.controls.as_ref())
+                .any(|control| control.properties().contains(&&property));
+            if basic.is_none() && !grouped {
+                continue;
+            }
+            let value = if let Some((_, cap)) = &basic {
+                value.and_then(|val| cap.observe(val))
+            } else {
+                value
+            };
+            let Some(value) = value else {
+                state.observations.remove(&property);
+                continue;
+            };
+            let previous = state.observations.insert(
+                property,
+                Observation {
+                    value: value.clone(),
+                    updated: Instant::now(),
+                },
+            );
+            let Some((aid, cap)) = basic else {
+                continue;
+            };
+            if previous.is_some_and(|val| val.value == value && val.updated.elapsed() < STALE) {
+                continue;
+            }
+            let _ = graph.changes.send(Change {
+                aid,
+                iid: iid(&cap) + 1,
+                value: value.clone(),
+                source,
+            });
+            if cap.kind == Kind::Outlet {
+                let _ = graph.changes.send(Change {
+                    aid,
+                    iid: iid(&cap) + 2,
+                    value,
+                    source,
+                });
+            }
+        }
+        for ((aid, iid), value) in state.group_values() {
+            if before.get(&(aid, iid)) != Some(&value) {
+                let _ = graph.changes.send(Change {
+                    aid,
+                    iid,
+                    value,
+                    source,
+                });
+            }
+        }
+    }
+}
+
+impl State {
+    fn units(&self, aid: u64) -> u8 {
+        self.display_units.get(&aid).copied().unwrap_or(0)
+    }
+
+    fn thermostat(&self, aid: u64) -> Option<&Mapped> {
+        self.layout.get(&aid).filter(|device| {
+            matches!(
+                device.controls,
+                Some(miot::ControlGroup::AirConditioner { .. })
+            )
+        })
+    }
+    fn value(&self, key: &miot::Property) -> Option<&Value> {
+        self.observations
+            .get(key)
+            .filter(|obs| obs.updated.elapsed() < STALE)
+            .map(|obs| &obs.value)
+    }
+
+    fn group_values(&self) -> BTreeMap<(u64, u64), Value> {
+        self.layout
+            .iter()
+            .filter_map(|(&aid, device)| device.controls.as_ref().map(|group| (aid, group)))
+            .flat_map(|(aid, group)| {
+                controls::characteristics(group, self.units(aid), |key| self.value(key))
+                    .into_iter()
+                    .filter_map(move |item| Some(((aid, item.iid), item.value?)))
+            })
+            .collect()
+    }
+}
+
+fn properties(device: &Mapped) -> impl Iterator<Item = &miot::Property> {
+    device.capabilities.iter().map(|cap| &cap.property).chain(
+        device
+            .controls
+            .iter()
+            .flat_map(miot::ControlGroup::properties),
+    )
+}
+
+fn iid(cap: &Capability) -> u64 {
+    let role = match cap.role {
+        Role::Power => 0,
+        Role::Temperature => 4,
+        Role::Humidity => 8,
+        Role::Brightness => 12,
+        Role::ColorTemperature => 14,
+    };
+    100 + u64::from(cap.property.siid) * 16 + role
+}

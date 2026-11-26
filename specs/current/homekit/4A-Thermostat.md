@@ -1,0 +1,41 @@
+# Thermostat · `4A`
+
+HAP service UUID `0000004A-0000-1000-8000-0026BB765291`. Published for qualifying air conditioners.
+
+[HomeKit service index](device-capabilities.md) · [Xiaomi air conditioners](../xiaomi/0000A004-air-conditioner.md) · [Xiaomi heater candidate](../xiaomi/0000A01A-heater.md)
+
+## Published characteristics
+
+| Characteristic | Code | Wire format | Permissions | Metadata and mapping |
+| --- | --- | --- | --- | --- |
+| CurrentHeatingCoolingState | `0F` | `uint8` | `pr,ev` | `0` Off, `1` Heat, `2` Cool. Follows reported power and mode. Auto appears as `0` for this characteristic. |
+| TargetHeatingCoolingState | `33` | `uint8` | `pr,pw,ev` | `0` Off, `1` Heat, `2` Cool, `3` Auto. `valid-values` contains Off and the model's available choices. |
+| CurrentTemperature | `11` | `float` | `pr,ev` | Celsius `−100..100`, step `0.1` in HomeFerry. Uses the resolved ambient reading. |
+| TargetTemperature | `35` | `float` | `pr,pw,ev` | Celsius, with model-specific bounds and a HAP step of `0.1`. HomeFerry rounds writes to the Xiaomi step and uses the native integer format where specified. |
+| TemperatureDisplayUnits | `36` | `uint8` | `pr,pw,ev` | `0` Celsius, `1` Fahrenheit. Session-independent in-memory display preference per accessory, default Celsius on restart. Temperature values on HAP always use Celsius. |
+
+Off writes Xiaomi power `false` when the observed state is on or unavailable. Selecting a supported operating mode powers the device on first if needed, then applies the mode. A combined mode and temperature write processes mode before the requested setpoint. An active device in Dry or Fan reads as Cool. If HomeKit repeats the current displayed mode, HomeFerry preserves the Xiaomi mode. An explicit Cool selection that changes the displayed mode prefers the model's native Cool code, then Fan, then Dry when the preceding options are absent. If the model lacks Auto, a request for Auto uses the requested setpoint and observed ambient temperature to prefer Cool when the target is lower. Otherwise it prefers Heat, then falls back to the other available mode. The HomeKit mode list continues to reflect the actual model mappings.
+
+Thermostat uses a shared target temperature. Its optional HAP threshold characteristics are `CoolingThresholdTemperature` (`0D`) and `HeatingThresholdTemperature` (`12`). Those represent separate thresholds and require distinct model semantics. HeaterCooler `BC` is a separate HAP service with Active and different state enums. [Xiaomi thermostat inputs](../xiaomi/0000A004-air-conditioner.md) · [Thermostat command source](../../../src/hap/live/controls.rs)
+
+## Optional HAP characteristics
+
+The catalog defines these optional characteristics. The publication description above identifies the current mapping.
+
+| Characteristic | Type | Format | Permissions | Metadata or valid values |
+| --- | --- | --- | --- | --- |
+| Name | `23` | `string` | `pr` | max length `64` |
+| CurrentRelativeHumidity | `10` | `float` | `pr,ev` | min `0`, max `100`, step `1`, unit `percentage` |
+| TargetRelativeHumidity | `34` | `float` | `pr,pw,ev` | min `0`, max `100`, step `1`, unit `percentage` |
+| CoolingThresholdTemperature | `0D` | `float` | `pr,pw,ev` | min `10`, max `35`, step `0.1`, unit `celsius` |
+| HeatingThresholdTemperature | `12` | `float` | `pr,pw,ev` | min `0`, max `25`, step `0.1`, unit `celsius` |
+
+## Integration checks
+
+1. Verify Off, Heat, Cool and Auto against the model-specific list, including a Xiaomi mode that appears as Cool on the thermostat.
+2. From Off, request mode and target temperature together and compare command order and actual readback.
+3. Write display units and verify that current and target temperature values on the wire remain Celsius.
+
+## Sources
+
+[HAP service catalog](https://github.com/ikalchev/HAP-python/blob/9b4f0799e96c8b84ec42ee108c2f62ab15f01971/pyhap/resources/services.json) · [HAP characteristic catalog](https://github.com/ikalchev/HAP-python/blob/9b4f0799e96c8b84ec42ee108c2f62ab15f01971/pyhap/resources/characteristics.json) · [HomeFerry validation checklist](device-capabilities.md#integration-validation)

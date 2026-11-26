@@ -1,0 +1,219 @@
+use super::*;
+use crate::miot::Mapped;
+use hap_tlv8::Tlv8Reader;
+
+#[tokio::test]
+async fn setup_challenge_and_unverified_http_routes() {
+    let temp = tempfile::tempdir().unwrap();
+    let (server, address) = launch(&temp.path().join("state"), "Setup fixture", false)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut connection = HapConnection::connect(address).await.unwrap();
+        for (method, path) in [
+            ("GET", "/accessories"),
+            ("GET", "/characteristics?id=2.8"),
+            ("PUT", "/characteristics"),
+            ("POST", "/pairings"),
+        ] {
+            let result = connection.request(method, path, JSON, b"").await.unwrap();
+            assert_eq!(result.status, 470, "{method} {path}");
+        }
+        let result = connection
+            .request(
+                "POST",
+                "/pair-setup",
+                "application/pairing+tlv8",
+                &[0, 1, 0, 6, 1, 1],
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.status, 200);
+        let fields = Tlv8Reader::parse(&result.body).unwrap();
+        let get = |tag| {
+            fields
+                .iter()
+                .find(|(ty, _)| *ty == tag)
+                .unwrap()
+                .1
+                .as_slice()
+        };
+        assert_eq!(get(6), [2]);
+        assert_eq!(get(2).len(), 16);
+        assert_eq!(get(3).len(), 384);
+        server.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+fn topology() -> Topology {
+    Topology {
+        switch_name: "Catalog fixture".into(),
+        second_switch: false,
+        live: true,
+        firmware: "fixture".into(),
+        schema: 6,
+    }
+}
+
+#[tokio::test]
+async fn advertisement_matches_pairing_and_config_revision() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&temp.path().join("state"), topology()).unwrap());
+    let address = SocketAddrV4::new(Ipv4Addr::new(192, 168, 56, 2), 51826);
+    let record = || service_record(address, "Bridge fixture", &store, store.paired()).unwrap();
+    let birth = record();
+    assert_eq!(birth.get_fullname(), "Bridge fixture._hap._tcp.local.");
+    assert_eq!(birth.get_port(), address.port());
+    assert!(
+        birth
+            .get_addresses()
+            .contains(&std::net::IpAddr::V4(*address.ip()))
+    );
+    for (key, value) in [
+        ("id", store.id.as_str()),
+        ("sf", "1"),
+        ("pv", "1.1"),
+        ("ci", "2"),
+        ("s#", "1"),
+        ("c#", "1"),
+    ] {
+        assert_eq!(birth.get_property_val_str(key), Some(value));
+    }
+    let hash = STANDARD.encode(hap_crypto::setup_hash(&store.setup_id, &store.id));
+    assert_eq!(birth.get_property_val_str("sh"), Some(hash.as_str()));
+    let controller = ControllerKeypair::generate(ADMIN_ID.into());
+    store
+        .add_first(ADMIN_ID.into(), controller.ltpk())
+        .await
+        .unwrap();
+    let paired = record();
+    assert_eq!(paired.get_property_val_str("sf"), Some("0"));
+    assert_eq!(paired.get_property_val_str("c#"), Some("1"));
+    store.refresh_configuration().await.unwrap();
+    let refreshed = record();
+    assert_eq!(refreshed.get_property_val_str("c#"), Some("2"));
+    assert_eq!(
+        refreshed.get_property_val_str("id"),
+        paired.get_property_val_str("id")
+    );
+    assert_eq!(
+        refreshed.get_property_val_str("sh"),
+        paired.get_property_val_str("sh")
+    );
+}
+
+#[tokio::test]
+async fn allocations_survive_rename_removal_reorder_and_restart() {
+    let temp = tempfile::tempdir().unwrap();
+    let directory = temp.path().join("state");
+    let store = Arc::new(Store::open(&directory, topology()).unwrap());
+    let device = |key: &str, name: &str| Mapped {
+        key: key.into(),
+        name: name.into(),
+        urn: "urn:miot-spec-v2:device:switch:0:fixture:1".into(),
+        capabilities: Vec::new(),
+        controls: None,
+    };
+    let a = || device("a-first", "Shared name");
+    let b = || device("a-second", "Shared name");
+    let link = Some([1; 16]);
+    let first = store.catalog(vec![a(), b()], link, [1; 32]).await.unwrap();
+    let ids = |catalog: &std::collections::BTreeMap<u64, Mapped>| {
+        catalog
+            .iter()
+            .map(|(&aid, d)| (d.key.clone(), aid))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let initial = ids(&first);
+    assert_eq!(initial.len(), 2);
+    let revision = store.revision();
+    assert_eq!(
+        ids(&store.catalog(vec![b(), a()], link, [1; 32]).await.unwrap()),
+        initial
+    );
+    assert_eq!(store.revision(), revision);
+    let renamed = || device("a-first", "New name");
+    let removed = store.catalog(vec![renamed()], link, [2; 32]).await.unwrap();
+    assert_eq!(removed[&initial["a-first"]].name, "New name");
+    assert!(!removed.contains_key(&initial["a-second"]));
+    assert_eq!(store.revision(), revision + 1);
+    drop(store);
+
+    let store = Arc::new(Store::open(&directory, topology()).unwrap());
+    assert_eq!(store.revision(), revision + 1);
+    assert_eq!(store.saved_catalog(link).0.len(), 1);
+    assert!(store.saved_catalog(Some([2; 16])).0.is_empty());
+    let restored = store
+        .catalog(
+            vec![b(), renamed(), device("a-third", "Shared name")],
+            link,
+            [3; 32],
+        )
+        .await
+        .unwrap();
+    let restored = ids(&restored);
+    assert_eq!(restored["a-first"], initial["a-first"]);
+    assert_eq!(restored["a-second"], initial["a-second"]);
+    assert!(initial.values().all(|&aid| aid != restored["a-third"]));
+}
+
+#[tokio::test]
+async fn mixed_read_and_write_results_report_each_characteristic() {
+    let graph = Graph::new(
+        Topology {
+            live: false,
+            second_switch: true,
+            ..topology()
+        },
+        None,
+    );
+    let mut subscriptions = Subscriptions::new();
+    let mut events = graph.changes.subscribe();
+    let body = json!({"characteristics":[
+        {"aid":2,"iid":8,"value":true,"ev":true,"r":true},
+        {"aid":3,"iid":8,"value":"true"},
+        {"aid":2,"iid":3,"value":"renamed"},
+        {"aid":1,"iid":11,"ev":true},
+        {"aid":3,"iid":2,"value":true,"ev":false},
+        {"aid":8,"iid":8,"value":true},
+    ]});
+    let response = graph
+        .put(body.to_string().as_bytes(), &mut subscriptions, 17)
+        .await;
+    assert_eq!(response.status, 207);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&response.body).unwrap(),
+        json!({"characteristics":[
+            {"aid":2,"iid":8,"status":0,"value":true},
+            {"aid":3,"iid":8,"status":-70410},
+            {"aid":2,"iid":3,"status":-70404},
+            {"aid":1,"iid":11,"status":-70406},
+            {"aid":3,"iid":2,"status":-70406},
+            {"aid":8,"iid":8,"status":-70409}
+        ]})
+    );
+    let response = graph.get(
+        "/characteristics?id=2.8,8.8,3.8&meta=1&perms=1&ev=1&type=1",
+        &subscriptions,
+        "fixture",
+    );
+    assert_eq!(response.status, 207);
+    let body: Value = serde_json::from_slice(&response.body).unwrap();
+    let items = body["characteristics"].as_array().unwrap();
+    assert_eq!(
+        items[0],
+        json!({"aid":2,"iid":8,"status":0,"format":"bool","perms":["pr","pw","ev"],"type":"25","ev":true,"value":true})
+    );
+    assert_eq!(items[1]["status"], -70409);
+    assert_eq!(items[2]["status"], 0);
+    assert_eq!(items[2]["value"], false);
+    assert_eq!(items[2]["ev"], false);
+    let event = events.try_recv().unwrap();
+    assert_eq!(
+        (event.aid, event.iid, event.source, event.value),
+        (2, 8, 17, json!(true))
+    );
+    assert!(events.try_recv().is_err());
+}

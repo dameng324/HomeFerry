@@ -1,0 +1,6 @@
+pre-commit:
+  jobs:
+    - name: rustfmt-service
+      run: cargo fmt --all -- --check
+    - name: rustfmt-hap-probe
+      run: cargo fmt --manifest-path experiments/hap-probe/Cargo.toml --all -- --check
