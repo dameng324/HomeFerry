@@ -1,6 +1,6 @@
 # HomeFerry Service
 
-HomeFerry runs one Tokio process with an Axum loopback HTTP listener and Tracing logs. With no optional settings it provides liveness and the unconfigured [Web dashboard](dashboard.md) when its frontend is embedded. It can also run [Xiaomi account authorization](authentication.md), [read-only Xiaomi inventory](device-discovery.md), and the [native HomeKit bridge](homekit-bridge.md) for synthetic or selected Xiaomi devices. The service does not require Node.js, Python or an external database.
+HomeFerry runs one Tokio process with an Axum HTTP listener and Tracing logs. With no optional settings it provides liveness and the unconfigured [Web dashboard](dashboard.md) when its frontend is embedded. It can also run [Xiaomi account authorization](authentication.md), [read-only Xiaomi inventory](device-discovery.md), and the [native HomeKit bridge](homekit-bridge.md) for synthetic or selected Xiaomi devices. The service does not require Node.js, Python or an external database.
 
 ## Device integration references
 
@@ -15,7 +15,8 @@ Run `lefthook install` once per clone. When a commit includes staged changes, th
 
 | Setting | Contract |
 | --- | --- |
-| Listen address | `127.0.0.1` (IPv4 loopback) |
+| `HOMEFERRY_BIND_IP` | Defaults to `127.0.0.1`. A specific private or link-local IPv4 address requires administrator login. |
+| `HOMEFERRY_ADMIN_USER` and `HOMEFERRY_ADMIN_PASSWORD` | Enable dashboard login when both are set. [NAS dashboard access](deployment.md#nas-dashboard-access) |
 | `HOMEFERRY_PORT` | Defaults to `8080` when unset. An explicit value must consist of decimal digits and parse to a port from `1` to `65535`. |
 | `RUST_LOG` | Tracing filter. Missing or invalid filters fall back to `info`. The [rolling file log](diagnostics.md) is always limited to HomeFerry application events. |
 | Shutdown | Ctrl+C on Windows and Unix, or SIGTERM on Unix. Axum stops accepting new connections and drains existing requests. |
@@ -26,4 +27,4 @@ Invalid settings and bind failures terminate startup with a readable error on st
 
 `GET /healthz` returns HTTP `200 OK`, `Content-Type: application/json`, and `{"status":"ok"}`. `HEAD /healthz` returns the same status with an empty body. Other methods on the route return `405`, and unrecognized paths return `404`.
 
-The endpoint is unauthenticated and reports only process liveness. It does not report provider status or HAP readiness. The inventory reports device metadata and membership. Device control is available only through the separately enabled [Xiaomi-to-HomeKit bridge](xiaomi-homekit.md). The separate HAP experiment does not start with the service.
+The endpoint requires a session token when administrator login is enabled and is public in the default loopback setup. It reports only process liveness. It does not report provider status or HAP readiness. The inventory reports device metadata and membership. Device control is available only through the separately enabled [Xiaomi-to-HomeKit bridge](xiaomi-homekit.md). The separate HAP experiment does not start with the service.

@@ -1,10 +1,19 @@
-use std::{env, ffi::OsString, io, net::Ipv4Addr, path::PathBuf};
+use std::{
+    env,
+    ffi::OsString,
+    io,
+    net::{Ipv4Addr, SocketAddrV4},
+    path::PathBuf,
+};
 
 use zeroize::Zeroizing;
 
-use crate::hap;
+use crate::{hap, management::Admin};
 
 pub(crate) const MANAGEMENT_PORT: &str = "HOMEFERRY_PORT";
+pub(crate) const MANAGEMENT_IP: &str = "HOMEFERRY_BIND_IP";
+const ADMIN_USER: &str = "HOMEFERRY_ADMIN_USER";
+const ADMIN_PASSWORD: &str = "HOMEFERRY_ADMIN_PASSWORD";
 pub(crate) const HAP_ADDRESS: &str = "HOMEFERRY_HAP_ADDRESS";
 pub(crate) const HAP_PORT: &str = "HOMEFERRY_HAP_PORT";
 const HAP_CONFIG: &str = "HOMEFERRY_HAP_CONFIG";
@@ -25,7 +34,8 @@ const HAP_OPTIONS: [&str; 6] = [
 ];
 
 pub(crate) struct Settings {
-    pub(crate) port: u16,
+    pub(crate) management_address: SocketAddrV4,
+    pub(crate) admin: Option<Admin>,
     pub(crate) hap: Option<(hap::Settings, Option<Zeroizing<String>>)>,
 }
 
@@ -41,6 +51,15 @@ impl Settings {
             8080,
             1,
         )?;
+        let bind_ip = text(read(MANAGEMENT_IP), MANAGEMENT_IP)?
+            .map(|value| {
+                value.parse::<Ipv4Addr>().ok()
+                    .filter(|ip| ip.is_loopback() || ip.is_private() || ip.is_link_local())
+                    .ok_or_else(|| invalid(format!("{MANAGEMENT_IP} must be a specific loopback, private, or link-local IPv4 address.")))
+            })
+            .transpose()?
+            .unwrap_or(Ipv4Addr::LOCALHOST);
+        let admin = read_admin(&mut read, bind_ip)?;
         let hap = if let Some(path) = read(HAP_CONFIG) {
             if let Some(name) = std::iter::once(HAP_ADDRESS)
                 .chain(HAP_OPTIONS)
@@ -59,7 +78,51 @@ impl Settings {
         } else {
             None
         };
-        Ok(Self { port, hap })
+        Ok(Self {
+            management_address: SocketAddrV4::new(bind_ip, port),
+            admin,
+            hap,
+        })
+    }
+}
+
+fn read_admin(
+    read: &mut impl FnMut(&str) -> Option<OsString>,
+    bind_ip: Ipv4Addr,
+) -> io::Result<Option<Admin>> {
+    match (read(ADMIN_USER), read(ADMIN_PASSWORD)) {
+        (None, None) if bind_ip.is_loopback() => Ok(None),
+        (Some(user), Some(password)) => {
+            let user = user
+                .into_string()
+                .map_err(|_| invalid(format!("{ADMIN_USER} must be valid UTF-8.")))?;
+            let password = Zeroizing::new(
+                password
+                    .into_string()
+                    .map_err(|_| invalid(format!("{ADMIN_PASSWORD} must be valid UTF-8.")))?,
+            );
+            if !(1..=64).contains(&user.len())
+                || !user
+                    .bytes()
+                    .all(|byte| byte.is_ascii_graphic() && byte != b':')
+            {
+                return Err(invalid(format!(
+                    "{ADMIN_USER} must contain 1 to 64 printable ASCII characters without spaces or colons."
+                )));
+            }
+            if !(1..=256).contains(&password.len())
+                || password.trim().is_empty()
+                || password.chars().any(char::is_control)
+            {
+                return Err(invalid(format!(
+                    "{ADMIN_PASSWORD} must contain 1 to 256 bytes of text without control characters."
+                )));
+            }
+            Ok(Some(Admin::new(&user, &password)))
+        }
+        _ => Err(invalid(format!(
+            "Set both {ADMIN_USER} and {ADMIN_PASSWORD} to enable management login. A non-loopback {MANAGEMENT_IP} requires login."
+        ))),
     }
 }
 
@@ -215,7 +278,11 @@ mod tests {
     #[test]
     fn parses_default_and_custom_environment_settings() {
         let defaults = load(&[]).unwrap();
-        assert_eq!(defaults.port, 8080);
+        assert_eq!(
+            defaults.management_address,
+            "127.0.0.1:8080".parse().unwrap()
+        );
+        assert!(defaults.admin.is_none());
         assert!(defaults.hap.is_none());
         let (hap, code) = load(&[(HAP_ADDRESS, "192.168.1.50")]).unwrap().hap.unwrap();
         assert!(hap.advertise && hap.live && !hap.second_switch && code.is_none());
@@ -233,12 +300,39 @@ mod tests {
         ])
         .unwrap();
         let (hap, code) = settings.hap.unwrap();
-        assert_eq!((settings.port, hap.port), (8081, 51900));
+        assert_eq!(
+            (settings.management_address.port(), hap.port),
+            (8081, 51900)
+        );
         assert_eq!(hap.address, Ipv4Addr::LOCALHOST);
         assert!(!hap.advertise && !hap.live && hap.second_switch);
         assert_eq!(hap.switch_name, "Lab switch");
         assert_eq!(hap.spec_url.unwrap().as_str(), "https://example.com/spec");
         assert!(code.unwrap().as_str() == "24681357");
+    }
+
+    #[test]
+    fn management_lan_bind_requires_complete_credentials() {
+        let address = (MANAGEMENT_IP, "192.168.1.50");
+        let user = (ADMIN_USER, "admin");
+        let password = (ADMIN_PASSWORD, "fixture:secret");
+        let settings = load(&[address, (MANAGEMENT_PORT, "8090"), user, password]).unwrap();
+        assert_eq!(
+            settings.management_address,
+            "192.168.1.50:8090".parse().unwrap()
+        );
+        assert!(settings.admin.is_some());
+        assert!(load(&[user, password]).unwrap().admin.is_some());
+        for partial in [vec![address], vec![address, user], vec![password]] {
+            let message = load(&partial).err().unwrap().to_string();
+            assert!(message.contains(ADMIN_USER) && message.contains(ADMIN_PASSWORD));
+            assert!(!message.contains("fixture:secret"));
+        }
+        for ip in ["0.0.0.0", "1.1.1.1", "::1", "not-an-address"] {
+            assert!(load(&[(MANAGEMENT_IP, ip), user, password]).is_err());
+        }
+        assert!(load(&[address, (ADMIN_USER, "admin:invalid"), password]).is_err());
+        assert!(load(&[address, user, (ADMIN_PASSWORD, "")]).is_err());
     }
 
     #[test]

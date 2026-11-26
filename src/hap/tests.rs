@@ -151,7 +151,8 @@ async fn dashboard_qr_pairs_using_the_encoded_pin() {
         let (server, address) = launch(&directory, "QR fixture", false).await.unwrap();
         let dashboard = |hap| {
             crate::dashboard::router(crate::dashboard::Settings {
-                port: 8080,
+                site: crate::management::Site::loopback(8080),
+                requires_login: false,
                 hap: Some(hap),
             })
         };

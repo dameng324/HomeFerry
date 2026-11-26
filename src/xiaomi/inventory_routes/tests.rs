@@ -72,7 +72,7 @@ fn fixture_management(root: &str, directory: &std::path::Path, timeout: Duration
     assemble(
         inventory::Cloud::session_fixture(origin.clone()),
         mi_account::AccountApi::fixture(origin),
-        8080,
+        crate::management::Site::loopback(8080),
         directory,
         timeout,
     )

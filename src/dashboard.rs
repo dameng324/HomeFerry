@@ -8,7 +8,7 @@ use axum::{
 };
 use serde::Serialize;
 
-use crate::hap;
+use crate::{hap, management::Site};
 
 const HTML: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/dashboard.html"));
 const JS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/dashboard.js"));
@@ -16,7 +16,8 @@ const CSS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/dashboard.css"));
 
 #[derive(Clone)]
 pub(crate) struct Settings {
-    pub(crate) port: u16,
+    pub(crate) site: Site,
+    pub(crate) requires_login: bool,
     pub(crate) hap: Option<hap::StatusReader>,
 }
 
@@ -47,31 +48,8 @@ pub(crate) fn router(config: Settings) -> Router {
         .with_state(config)
 }
 
-pub(crate) fn authority(port: u16) -> String {
-    if port == 80 {
-        "127.0.0.1".into()
-    } else {
-        format!("127.0.0.1:{port}")
-    }
-}
-
 async fn protect(State(settings): State<Settings>, request: Request, next: Next) -> Response {
-    let allowed = authority(settings.port);
-    if request
-        .headers()
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        != Some(allowed.as_str())
-    {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    if request.method() == axum::http::Method::POST
-        && request
-            .headers()
-            .get(header::ORIGIN)
-            .and_then(|value| value.to_str().ok())
-            != Some(format!("http://{allowed}").as_str())
-    {
+    if !settings.site.accepts(&request) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let mut response = next.run(request).await;
@@ -83,7 +61,7 @@ async fn protect(State(settings): State<Settings>, request: Request, next: Next)
         (header::X_FRAME_OPTIONS, "DENY"),
         (
             header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         ),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
@@ -110,12 +88,14 @@ fn asset(content_type: &'static str, data: &'static [u8]) -> Response {
 #[derive(Serialize)]
 struct Status {
     version: &'static str,
+    requires_login: bool,
     hap: Option<hap::Status>,
 }
 
 async fn status(State(config): State<Settings>) -> Json<Status> {
     Json(Status {
         version: env!("CARGO_PKG_VERSION"),
+        requires_login: config.requires_login,
         hap: config.hap.and_then(|reader| reader.status()),
     })
 }
@@ -174,7 +154,8 @@ mod tests {
     #[tokio::test]
     async fn reports_unconfigured_status_and_rejects_untrusted_host() {
         let app = router(Settings {
-            port: 8080,
+            site: Site::loopback(8080),
+            requires_login: false,
             hap: None,
         });
         let send = |host: &'static str, path: &'static str| {

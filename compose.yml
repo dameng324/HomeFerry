@@ -9,8 +9,12 @@ services:
 
       # HomeKit TCP port. Use 0 for an ephemeral port in tests.
       # HOMEFERRY_HAP_PORT: "51826"
-      # Management HTTP port on 127.0.0.1.
+      # Dashboard bind IP and TCP port. A LAN IP requires an admin login.
+      # HOMEFERRY_BIND_IP: "127.0.0.1"
       # HOMEFERRY_PORT: "8080"
+      # Dashboard login is disabled by default. Set both values to enable it.
+      # HOMEFERRY_ADMIN_USER: "admin"
+      # HOMEFERRY_ADMIN_PASSWORD: "${HOMEFERRY_ADMIN_PASSWORD:?set a private dashboard password}"
       # Private state directory in the image. Keep the volume target in sync.
       # HOMEFERRY_STATE_DIR: /state
       # Application log filter. Use homeferry=debug for extra diagnostics.

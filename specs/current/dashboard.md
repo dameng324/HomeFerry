@@ -1,4 +1,4 @@
-# Windows Web Dashboard
+# Web Dashboard
 
 The React, TypeScript, Vite and Tailwind frontend is in `web/`. Build it on native Windows with Node.js 22.12 or newer, then start the Rust service. A Cargo release build embeds the generated assets; the executable does not need Node.js, WSL, Docker or the `web/dist` folder at runtime.
 
@@ -12,7 +12,7 @@ Open `http://127.0.0.1:8080/` and choose **Connections** to start QR sign-in. Us
 
 ## Live account readiness
 
-The Windows acceptance instance completed Xiaomi QR sign-in, loaded device inventory, and paired with an iPhone. A Windows host and iPhone must share a trusted private network for mDNS. Management remains on loopback. For failures, record the displayed diagnostic ID and consult the local logs. [Diagnostics](diagnostics.md)
+The Windows acceptance instance completed Xiaomi QR sign-in, loaded device inventory, and paired with an iPhone. A Windows host and iPhone must share a trusted private network for mDNS. For failures, record the displayed diagnostic ID and consult the local logs. [Diagnostics](diagnostics.md)
 
 ## Device browsing
 
@@ -42,7 +42,13 @@ The protected Aqara outlet is excluded. Event-only buttons need an authorized ev
 
 The QR account session uses HTTP polling for these reads. Provider event subscriptions require a separate verified source. [Xiaomi property event feasibility](../features/0031-xiaomi-property-event-feasibility.md) An unavailable power value disables the toggle until a current value is read. The dialog can refresh all of its channel values. Device control uses the active Xiaomi account and inventory and works with the bridge disabled or with a device outside its selection.
 
+## Dashboard login
+
+A LAN bind requires administrator credentials. Enable login on loopback by setting the same username and password. The welcome page stores the username and a random session token in browser `localStorage`. The session survives page reloads and browser restarts during the same service run. The server keeps up to 16 sessions for 30 days in memory. Exiting the dashboard session revokes the current token and clears browser storage. Restarting the service clears its sessions. [NAS dashboard access](deployment.md#nas-dashboard-access)
+
 ## HTTP contract
+
+- With administrator login enabled, `POST /api/management/login` accepts `{ "user": "…", "password": "…" }` and returns `{ "token": "…" }`. Send `Authorization: Bearer <token>` to use the management APIs. `POST /api/management/logout` revokes the current token. Missing, expired or revoked tokens on protected routes return `401` with a Bearer challenge. The welcome page and embedded static assets are public.
 
 - `GET /` loads the dashboard. Static assets are embedded and served from `/ui-assets/`. `GET /api/management/status` reports service version and HAP address, mode, pairing flag, published accessory count, published device IDs, current revision and the last revision served to a paired controller in this process when active. No setup codes, tokens or provider URLs are returned.
 - `POST /api/management/hap/setup-qr` returns a no-store `image/png` for the unpaired advertised bridge. The exact local Host and Origin are required. The Connections page displays the image on request and hides it when pairing completes.
@@ -56,4 +62,4 @@ The QR account session uses HTTP polling for these reads. Provider event subscri
 - `POST /api/miot/air-conditioners/write` uses the same write envelope and the main channel `siid`. `power`, `vertical_swing` and `horizontal_swing` accept Boolean values. `mode` and `fan` accept codes declared by the model. `target_temperature` accepts an in-range value on the declared Celsius step. For a mode write, the server verifies power and acknowledges any required power-on before writing the mode.
 - `POST /api/miot/appliances/write` accepts `{ "id": "device-id", "operation": "set", "field": "target", "value": 50 }` or `{ "id": "device-id", "operation": "command", "command": "pause" }`. It resolves the inventory model and accepts only fields or commands declared for that model. A matching provider acknowledgement returns `204`. Commands can use a write-only property with a named enum member or a zero-argument MIoT action.
 - The dashboard starts, displays and polls a browser-bound QR challenge using `/api/miot/auth/qr/`.
-- Management routes require the local Host. Account and inventory mutations also require the exact local Origin. This UI is for the local operator.
+- Management routes require the configured Host. Mutations also require the exact Origin for that address and port.

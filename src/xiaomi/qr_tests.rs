@@ -255,7 +255,7 @@ async fn standalone_qr_confirms_only_in_the_initiating_browser_and_bridges_after
         assemble(
             inventory::Cloud::session_fixture(origin.clone()),
             mi_account::AccountApi::fixture(origin.clone()),
-            PORT,
+            Site::loopback(PORT),
             &dir,
             Duration::from_secs(2),
         )

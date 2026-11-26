@@ -15,4 +15,4 @@ Open **Connections** in the local dashboard and choose the region configured in 
 
 HomeFerry stores the session and account link in `HOMEFERRY_STATE_DIR/xiaomi-session.redb`. Renewal preserves the account link. An invalid renewal requires another scan. The bridge can renew a session after a read or inventory request is rejected. Unlink leaves provider-side authorization management to Xiaomi. Keep the state directory and its backups private.
 
-Management uses the exact loopback Host and requires the local Origin for mutations. Provider requests use verified TLS, bounded responses and fixed or validated destinations. [Diagnostics](diagnostics.md)
+Management uses the configured Host and requires the corresponding Origin for mutations. If dashboard login is enabled, these routes also require the administrator session token. Provider requests use verified TLS, bounded responses and fixed or validated destinations. [Diagnostics](diagnostics.md)

@@ -1,3 +1,5 @@
+import { expireLogin, rememberedLogin } from './admin-session';
+
 export type AccountStatus = 'disconnected' | 'authorizing' | 'authorized';
 export type Region = 'cn' | 'de' | 'sg' | 'us' | 'ru' | 'i2';
 export type InventoryStatus = 'disconnected' | 'empty' | 'ready' | 'stale';
@@ -15,6 +17,7 @@ export interface Bridge {
 
 export interface Management {
   version: string;
+  requires_login: boolean;
   hap: Bridge | null;
 }
 
@@ -139,7 +142,13 @@ export class HttpError extends Error {
 }
 
 async function request(path: string, init?: RequestInit) {
-  const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init });
+  const token = rememberedLogin()?.token;
+  const headers = new Headers(init?.headers);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init, headers });
+  if (response.status === 401 && response.headers.get('WWW-Authenticate')?.startsWith('Bearer ')) {
+    expireLogin(token);
+  }
   if (!response.ok) throw new HttpError(response.status, response.headers.get('X-HomeFerry-Request-Id'));
   return response;
 }
@@ -152,6 +161,11 @@ function postJson(path: string, body: unknown, signal?: AbortSignal) {
 
 export const api = {
   management: (): Promise<Management> => request('/api/management/status').then(r => r.json()),
+  login: (user: string, password: string): Promise<{ token: string }> =>
+    postJson('/api/management/login', { user, password }).then(r => r.json()),
+  logout: () => request('/api/management/logout', { method: 'POST' }),
+  xiaomiQr: (challenge: number, signal: AbortSignal) =>
+    request(`/api/miot/auth/qr/image?v=${challenge}`, { signal }).then(r => r.blob()),
   refreshHomeKit: () => request('/api/management/hap/refresh', { method: 'POST' }),
   resetHomeKitPairings: () => request('/api/management/hap/reset-pairings', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
@@ -185,7 +199,7 @@ export function explain(error: unknown): string {
   switch (error.status) {
     case 400: return '请求无效，设备可能已从清单中移除。';
     case 401: return '授权不可用或已过期，请检查米家账号状态。';
-    case 403: return '请求未获允许，请使用本机控制台并确认米家应用权限。';
+    case 403: return '请求未获允许，请通过已配置的管理地址访问，并确认米家应用权限。';
     case 410: return '扫码会话已过期，请重新获取二维码。';
     case 409: return '当前有操作正在运行，或已达到设备选择上限，请稍后再试。';
     case 429: return '米家暂时限制了请求频率，请稍后重试。';

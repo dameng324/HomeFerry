@@ -48,7 +48,9 @@ The GHCR image requires package access. If Docker is not signed in, run `docker 
 docker compose up -d --pull always --wait
 ```
 
-Open `http://127.0.0.1:8080/` on the Linux host. Scan the Xiaomi sign-in QR code under **Connections**, select accessories under **Devices**, then use **Connections → Apple Home Bridge → Show pairing QR code** to add the bridge in Apple Home. Run the same Compose command to update. Keep the volume across updates. See [Docker deployment](specs/current/deployment.md) for remote dashboard access and upgrades from a bind mount.
+Open `http://127.0.0.1:8080/` on the Linux host. For a headless NAS, set `HOMEFERRY_BIND_IP` to its LAN IPv4 address and set `HOMEFERRY_ADMIN_USER` and `HOMEFERRY_ADMIN_PASSWORD` in Compose. Open `http://NAS_IP:8080/` on your computer and sign in. The dashboard uses plain HTTP in both modes. Keep direct access on a trusted LAN. [NAS dashboard access](specs/current/deployment.md#nas-dashboard-access)
+
+Scan the Xiaomi sign-in QR code under **Connections**, select accessories under **Devices**, then use **Connections → Apple Home Bridge → Show pairing QR code** to add the bridge in Apple Home. Run the same Compose command to update. Keep the volume across updates. [Docker deployment](specs/current/deployment.md)
 
 ## Device support
 

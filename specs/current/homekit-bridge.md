@@ -38,7 +38,7 @@ The example below selects a LAN address and enables mDNS.
 }
 ```
 
-The listener accepts only a specific loopback, private, or link-local IPv4 address. mDNS requires a nonloopback address, enables the selected interface and advertises `_hap._tcp.local.`. Port `0` is allowed for an ephemeral port. Management remains on loopback. Transient Pair-Setup and accessory certification are outside this implementation. Verified `PUT /prepare` establishes a timed write for the current connection. A matching `pid` in `PUT /characteristics` executes once within the requested TTL. A missing, mismatched, expired or used preparation returns `-70410` for every item before any provider write or subscription update. [Timed writes](../features/0035-homekit-timed-writes.md)
+The listener accepts only a specific loopback, private, or link-local IPv4 address. mDNS requires a nonloopback address, enables the selected interface and advertises `_hap._tcp.local.`. Port `0` is allowed for an ephemeral port. The [dashboard bind address](deployment.md#nas-dashboard-access) is configured separately. Transient Pair-Setup and accessory certification are outside this implementation. Verified `PUT /prepare` establishes a timed write for the current connection. A matching `pid` in `PUT /characteristics` executes once within the requested TTL. A missing, mismatched, expired or used preparation returns `-70410` for every item before any provider write or subscription update. [Timed writes](../features/0035-homekit-timed-writes.md)
 
 ## Regression tests
 

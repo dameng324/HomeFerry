@@ -7,6 +7,7 @@ import { confirmPower } from './power-confirmation';
 import { roomKind } from './room-state';
 import { ApplianceCardReadings, RoomDeviceDialog, RoomReadings } from './room-readings';
 import { applianceKind } from './appliance-state';
+import { LoginGate } from './login-gate';
 import './style.css';
 
 const paths = {
@@ -94,7 +95,34 @@ function HomeKitPairing({ refreshStatus }: { refreshStatus: () => Promise<void> 
   </div>;
 }
 
-function App() {
+function XiaomiQr({ challenge }: { challenge: number }) {
+  const [image, setImage] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    let url = '';
+    void api.xiaomiQr(challenge, controller.signal).then(blob => {
+      if (controller.signal.aborted) return;
+      url = URL.createObjectURL(blob);
+      setImage(url);
+    }).catch(cause => {
+      if (!controller.signal.aborted) setError(explain(cause));
+    });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [challenge]);
+
+  return <div className="qr-card">
+    {error ? <p role="alert">{error}</p> : image ? <>
+      <img width="240" height="240" alt="小米账号扫码登录二维码" src={image} />
+      <p role="status">等待在手机上扫码确认…</p>
+    </> : <p role="status">正在加载二维码…</p>}
+  </div>;
+}
+
+function App({ signOut }: { signOut?: () => void }) {
   const [page, setPage] = useState<Page>(getPage);
   const [management, setManagement] = useState<Management | null>(null);
   const [account, setAccount] = useState<AccountStatus | null>(null);
@@ -287,10 +315,10 @@ function App() {
       <a className="brand" href="#overview"><span className="brand-symbol"><Icon name="ferry" size={24} /></span><span>HomeFerry<small>本地家庭桥接</small></span></a>
       <div className="sidebar-caption">工作区</div>
       <nav aria-label="控制台导航">{pages.map(item => <a key={item.id} href={`#${item.id}`} className={page === item.id ? 'nav-link active' : 'nav-link'} aria-current={page === item.id ? 'page' : undefined}><Icon name={item.icon} />{item.text}</a>)}</nav>
-      <div className="sidebar-footer"><span className="online-dot" />{management ? `HomeFerry v${management.version}` : 'HomeFerry'}<small>仅限本机访问</small></div>
+      <div className="sidebar-footer"><span className="online-dot" />{management ? `HomeFerry v${management.version}` : 'HomeFerry'}</div>
     </aside>
     <main className="workspace">
-      <header className="topbar"><span>HomeFerry <span aria-hidden="true"> / </span> {pages.find(item => item.id === page)?.text}</span><Badge tone={management ? 'positive' : 'neutral'}>{management ? '服务在线' : '连接中'}</Badge></header>
+      <header className="topbar"><span>HomeFerry <span aria-hidden="true"> / </span> {pages.find(item => item.id === page)?.text}</span><div className="topbar-actions"><Badge tone={management ? 'positive' : 'neutral'}>{management ? '服务在线' : '连接中'}</Badge>{signOut && <button type="button" className="button secondary small" onClick={signOut}>退出登录</button>}</div></header>
       <div className="content mx-auto w-full">
         {error && <div className="banner warning" role="alert"><strong>操作失败</strong><span>{error}</span>{requestId && <code>诊断编号：{requestId}</code>}<button className="icon-button" aria-label="关闭错误提示" onClick={() => setError('')}><Icon name="close" size={18} /></button></div>}
         {notice && <div className="banner" role="status"><span>{notice}</span><button className="icon-button" aria-label="关闭通知" onClick={() => setNotice('')}><Icon name="close" size={18} /></button></div>}
@@ -330,7 +358,7 @@ function App() {
               <div className="card-body">
                 <p>选择与米家 App 一致的地区。在手机上扫描小米提供的二维码并确认；HomeFerry 不接收小米密码或验证码。</p>
                 {account !== 'authorized' && <label className="region-picker">米家地区 <select value={region} disabled={Boolean(pending) || qrVisible} onChange={event => setRegion(event.target.value as Region)}><option value="cn">中国大陆</option><option value="sg">新加坡</option><option value="de">欧洲</option><option value="us">美国</option><option value="ru">俄罗斯</option><option value="i2">印度</option></select></label>}
-                {qrVisible && <div className="qr-card"><img width="240" height="240" alt="小米账号扫码登录二维码" src={`/api/miot/auth/qr/image?v=${challenge}`} /><p role="status">等待在手机上扫码确认…</p></div>}
+                {qrVisible && <XiaomiQr key={challenge} challenge={challenge} />}
               </div>
               <div className="card-actions"><button className="button primary" disabled={!management || Boolean(pending) || account === 'authorized'} onClick={() => void act('qr', async () => {
                 await api.beginQr(region); setChallenge(value => value + 1); setPollStopped(false);
@@ -339,7 +367,7 @@ function App() {
               <button className="button danger" disabled={Boolean(pending) || !account || account === 'disconnected'} onClick={() => { if (window.confirm('解除本地米家连接并清除当前清单？')) void act('unlink', api.unlink, '已解除本地账号连接。'); }}>解除连接</button></div>
             </section>
             <section className="panel"><div className="card-header"><span className="tile"><Icon name="home" /></span><div><h2>Apple 家庭桥接</h2><p>原生 HomeKit IP 服务</p></div><Badge tone={management?.hap?.paired ? 'positive' : 'neutral'}>{management?.hap ? management.hap.paired ? '已配对' : '未配对' : '未启动'}</Badge></div>
-              <div className="card-body">{management?.hap ? <dl><dt>运行模式</dt><dd>{management.hap.mode === 'live' ? '米家设备桥接' : '合成设备测试'}</dd><dt>监听地址</dt><dd><code>{management.hap.address}</code></dd><dt>mDNS 广播</dt><dd>{management.hap.advertise ? '已启用' : '已关闭'}</dd><dt>发布设备 / 配置版本</dt><dd>{management.hap.accessories} / {management.hap.revision}</dd><dt>控制器最近读取版本</dt><dd>{management.hap.last_read_revision ?? '本次启动后未读取'}</dd></dl> : <p>当前没有启动 HAP。使用服务端的 <code>HOMEFERRY_HAP_CONFIG</code> 和私密配对码来启用。生产管理接口仍只监听本机。</p>}</div>
+              <div className="card-body">{management?.hap ? <dl><dt>运行模式</dt><dd>{management.hap.mode === 'live' ? '米家设备桥接' : '合成设备测试'}</dd><dt>监听地址</dt><dd><code>{management.hap.address}</code></dd><dt>mDNS 广播</dt><dd>{management.hap.advertise ? '已启用' : '已关闭'}</dd><dt>发布设备 / 配置版本</dt><dd>{management.hap.accessories} / {management.hap.revision}</dd><dt>控制器最近读取版本</dt><dd>{management.hap.last_read_revision ?? '本次启动后未读取'}</dd></dl> : <p>当前没有启动 HAP。设置服务端的 <code>HOMEFERRY_HAP_ADDRESS</code> 来启用桥接。</p>}</div>
               <div className="card-actions">
                 <button className="button secondary" onClick={() => void act('status', async () => undefined, '连接状态已更新。')} disabled={Boolean(pending)}><Icon name="refresh" size={17} />更新状态</button>
                 {management?.hap?.advertise && <button className="button primary" onClick={() => void act('homekit-refresh', api.refreshHomeKit, '已重新广播 Apple 家庭配件配置。')} disabled={Boolean(pending)}>刷新 Apple 家庭</button>}
@@ -368,4 +396,6 @@ function Empty({ icon, title, text, action }: { icon: IconName; title: string; t
   return <section className="panel empty"><span className="tile"><Icon name={icon} size={26} /></span><h2>{title}</h2><p>{text}</p>{action}</section>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(
+  <StrictMode><LoginGate>{signOut => <App signOut={signOut} />}</LoginGate></StrictMode>
+);

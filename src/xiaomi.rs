@@ -20,7 +20,7 @@ use subtle::ConstantTimeEq;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tracing::Instrument;
 
-use crate::{inventory, mi_account, private};
+use crate::{inventory, management::Site, mi_account, private};
 
 mod control_routes;
 mod devices;
@@ -36,8 +36,7 @@ const TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("oauth_v1");
 struct Inner {
     qr_api: mi_account::AccountApi,
     client: reqwest::Client,
-    authority: String,
-    origin: String,
+    site: Site,
     store: Arc<Database>,
     account: Mutex<Account>,
     operation: Arc<Mutex<()>>,
@@ -79,11 +78,11 @@ impl Management {
     }
 }
 
-pub(crate) fn management(port: u16, directory: &Path) -> io::Result<Management> {
+pub(crate) fn management(site: Site, directory: &Path) -> io::Result<Management> {
     assemble(
         inventory::Cloud::default(),
         mi_account::AccountApi::default(),
-        port,
+        site,
         directory,
         Duration::from_secs(10),
     )
@@ -92,7 +91,7 @@ pub(crate) fn management(port: u16, directory: &Path) -> io::Result<Management> 
 fn assemble(
     cloud: inventory::Cloud,
     qr_api: mi_account::AccountApi,
-    port: u16,
+    site: Site,
     directory: &Path,
     timeout: Duration,
 ) -> io::Result<Management> {
@@ -108,16 +107,13 @@ fn assemble(
         Err(error) => return Err(storage_error(error)),
     };
     drop(tx);
-    let authority = crate::dashboard::authority(port);
-    let origin = format!("http://{authority}");
     let inner = Arc::new(Inner {
         qr_api,
         controls: control_routes::Catalog::new(cloud.control_spec_endpoint()),
         bridge_specs: Arc::new(devices::BridgeSpecs::new(cloud.control_spec_endpoint())),
         lift_commands: tokio::sync::broadcast::channel(32).0,
         cloud,
-        authority,
-        origin,
+        site,
         store,
         client: reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -159,17 +155,7 @@ async fn protect(
     request: axum::extract::Request,
     next: Next,
 ) -> Response {
-    let headers = request.headers();
-    if headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        != Some(&inner.authority)
-        || (request.method() == axum::http::Method::POST
-            && headers
-                .get(header::ORIGIN)
-                .and_then(|value| value.to_str().ok())
-                != Some(&inner.origin))
-    {
+    if !inner.site.accepts(&request) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let page = matches!(request.uri().path(), BASE | inventory_routes::VIEW);

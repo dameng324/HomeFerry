@@ -1,12 +1,12 @@
 {
   "name": "homeferry-web",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.12" },
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/device-groups.test.mjs tests/light-appearance.test.mjs tests/power-confirmation.test.mjs tests/room-state.test.mjs",
+    "test": "node --experimental-strip-types --test tests/device-groups.test.mjs tests/light-appearance.test.mjs tests/power-confirmation.test.mjs tests/room-state.test.mjs tests/admin-session.test.mjs",
     "build": "npm run check && vite build"
   },
   "dependencies": {

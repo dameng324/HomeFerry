@@ -32,6 +32,16 @@ nav { display: grid; gap: .28rem; }
 .workspace { min-width: 0; }
 .topbar { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 1rem; background: #fff; border-bottom: 1px solid var(--edge); padding: .6rem clamp(1.1rem, 4vw, 2.8rem); font-size: .86rem; color: #455d68; }
 .topbar > span span { color: #9aabb4; margin: 0 .3rem; }
+.topbar-actions { display: flex; align-items: center; gap: .6rem; }
+.welcome { display: grid; place-items: center; min-height: 100dvh; padding: 1rem; }
+.welcome-panel { width: min(100%, 420px); padding: clamp(1.2rem, 4vw, 2rem); }
+.welcome-panel h1 { font-size: clamp(1.5rem, 5vw, 2rem); margin-bottom: 1rem; }
+.welcome-panel form { display: grid; gap: .5rem; }
+.welcome-panel label { color: var(--muted); font-size: .85rem; font-weight: 650; }
+.welcome-panel input { width: 100%; padding: .55rem .65rem; min-height: 42px; border: 1px solid #cbdadf; border-radius: 8px; }
+.welcome-panel input + label { margin-top: .35rem; }
+.welcome-panel button { margin-top: .65rem; }
+.welcome-panel .welcome-error { color: #973c2a; margin-bottom: .7rem; }
 .content { max-width: 1320px; padding: 1.8rem clamp(1.1rem, 4vw, 2.8rem); }
 .hero { min-height: 255px; display: flex; align-items: center; justify-content: space-between; gap: 1rem; color: #fff; background: linear-gradient(112deg, #132f43 6%, #174955 68%, #20665e); border-radius: 16px; padding: 1.9rem clamp(1.35rem, 5vw, 3.3rem); overflow: hidden; }
 .hero-motif { display: grid; place-items: center; min-width: 170px; aspect-ratio: 1; border: 1px solid #d1f3ea56; border-radius: 50%; color: #b2e7dd; box-shadow: 0 0 0 30px #d1f3ea15, 0 0 0 60px #d1f3ea0a; margin-right: 1.5rem; }

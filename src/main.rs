@@ -6,6 +6,7 @@ mod diagnostics;
 mod hap;
 mod http;
 mod inventory;
+mod management;
 mod mi_account;
 mod miot;
 mod private;
@@ -15,7 +16,7 @@ use std::{
     env,
     future::Future,
     io,
-    net::{Ipv4Addr, SocketAddrV4},
+    net::SocketAddrV4,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -43,8 +44,12 @@ fn report_failure(error: &dyn std::error::Error) -> ExitCode {
 }
 
 async fn run(directory: &Path) -> io::Result<()> {
-    let config::Settings { port, hap } = config::Settings::from_env()?;
-    let management_address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+    let config::Settings {
+        management_address,
+        admin,
+        hap,
+    } = config::Settings::from_env()?;
+    let site = management::Site::new(management_address);
     let listener = Listener::Management.bind(management_address).await?;
     let shutdown = shutdown_signal().map_err(|error| {
         io::Error::new(
@@ -53,7 +58,7 @@ async fn run(directory: &Path) -> io::Result<()> {
         )
     })?;
     let mut router = http::router();
-    let xiaomi = xiaomi::management(port, directory)?;
+    let xiaomi = xiaomi::management(site.clone(), directory)?;
     router = router.merge(xiaomi.router.clone());
     let hap = if let Some((settings, code)) = hap {
         let (handle, address) =
@@ -63,12 +68,15 @@ async fn run(directory: &Path) -> io::Result<()> {
     } else {
         None
     };
-    router = router
-        .merge(dashboard::router(dashboard::Settings {
-            port,
-            hap: hap.as_ref().map(hap::Handle::status_reader),
-        }))
-        .layer(axum::middleware::from_fn(diagnostics::management));
+    router = router.merge(dashboard::router(dashboard::Settings {
+        site: site.clone(),
+        requires_login: admin.is_some(),
+        hap: hap.as_ref().map(hap::Handle::status_reader),
+    }));
+    if let Some(admin) = admin {
+        router = management::with_login(router, site, admin);
+    }
+    let router = router.layer(axum::middleware::from_fn(diagnostics::management));
     tracing::info!(address = %management_address, hap_enabled = hap.is_some(), "management listener started");
     let result = axum::serve(listener, router)
         .with_graceful_shutdown(shutdown)
@@ -119,7 +127,10 @@ impl Listener {
             }
             (Self::HomeKit, _) => format!("Check {} and {port_var}.", config::HAP_ADDRESS),
             (Self::Management, _) => {
-                format!("Check {port_var} and that IPv4 loopback is available.")
+                format!(
+                    "Check {} and {port_var}. Use an IPv4 address assigned to the machine running HomeFerry.",
+                    config::MANAGEMENT_IP
+                )
             }
         };
         io::Error::new(

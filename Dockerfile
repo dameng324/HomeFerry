@@ -23,4 +23,6 @@ COPY LICENSE /usr/share/doc/homeferry/LICENSE
 ENV HOMEFERRY_PORT=8080 HOMEFERRY_STATE_DIR=/state
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/homeferry"]
-HEALTHCHECK --interval=30s --timeout=4s --start-period=10s CMD curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:${HOMEFERRY_PORT}/healthz" || exit 1
+HEALTHCHECK --interval=30s --timeout=4s --start-period=10s CMD \
+    code=$(curl --noproxy '*' -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://${HOMEFERRY_BIND_IP:-127.0.0.1}:${HOMEFERRY_PORT}/healthz") \
+    && if [ -n "${HOMEFERRY_ADMIN_USER:-}" ]; then test "$code" = 401; else test "$code" = 200; fi
