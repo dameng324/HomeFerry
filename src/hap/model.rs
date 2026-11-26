@@ -294,6 +294,11 @@ impl Graph {
                                 })
                                 .filter_map(|item| Some((item.iid, item.value.as_ref()?)))
                                 .collect();
+                            tracing::info!(
+                                mode = writes.iter().any(|(iid, _)| *iid == HVAC_MODE_IID),
+                                setpoint = writes.iter().any(|(iid, _)| *iid == HVAC_TEMP_IID),
+                                "HomeKit thermostat value request received"
+                            );
                             grouped_results = Some((
                                 write.aid,
                                 group_result(
@@ -303,6 +308,13 @@ impl Graph {
                             ));
                         }
                         let (status, response) = group_response(&grouped_results, write);
+                        if status != 0 {
+                            tracing::warn!(
+                                mode = write.iid == HVAC_MODE_IID,
+                                hap_status = status,
+                                "HomeKit thermostat value request failed"
+                            );
+                        }
                         returned = response;
                         status
                     } else if let Some(target) = target {

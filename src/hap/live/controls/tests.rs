@@ -27,7 +27,22 @@ fn thermostat_values_follow_available_modes_and_observed_power() {
             .unwrap()
             .json();
         assert_eq!(mode["valid-values"], expected);
+        assert_eq!(mode["minValue"], 0);
+        assert_eq!(mode["maxValue"], 3);
+        assert_eq!(mode["minStep"], 1);
         assert_eq!(mode["value"], 0);
+        let current = chars.iter().find(|item| item.ty == "F").unwrap().json();
+        assert_eq!(current["minValue"], 0);
+        assert_eq!(current["maxValue"], 2);
+        assert_eq!(current["minStep"], 1);
+        let units = chars
+            .iter()
+            .find(|item| item.iid == HVAC_UNITS_IID)
+            .unwrap()
+            .json();
+        assert_eq!(units["minValue"], 0);
+        assert_eq!(units["maxValue"], 1);
+        assert_eq!(units["minStep"], 1);
         let unavailable = characteristics(&group, 0, |_| None);
         assert!(
             unavailable

@@ -28,6 +28,8 @@ The dashboard uses the device's native MIoT ranges and steps for temperature and
 
 The air conditioner dialog puts the setpoint in the center, with step buttons and an **Apply temperature** action. Room temperature and humidity appear when declared. The mode buttons show Off and the model's native operating modes, which can include Cool, Heat, Dry, Fan and Auto. The Off button writes Boolean power even on models that also declare an Off mode code. Selecting a mode powers on the unit first when necessary. Fan speed and each swing axis appear when the model declares them. The dialog rereads the provider state after a write so it can show the result of partial success. [Air conditioner capabilities](xiaomi/0000A004-air-conditioner.md)
 
+A power change on either the card or the dialog holds the requested state after the provider acknowledges the command. The control remains busy while up to four targeted reads confirm the state. On timeout it shows the latest readable state, or unknown if no read succeeded, and reports the unconfirmed change. Only a `409` busy response can trigger a write retry.
+
 The dashboard refreshes power for up to 24 visible device cards in one request. The QR account session uses HTTP polling for these reads. Provider event subscriptions require a separate verified source. [Xiaomi property event feasibility](../features/0031-xiaomi-property-event-feasibility.md) An unavailable power value disables the toggle until a current value is read. The dialog can refresh all of its channel values. Device control uses the active Xiaomi account and inventory and works with the bridge disabled or with a device outside its selection.
 
 ## HTTP contract

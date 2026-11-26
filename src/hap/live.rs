@@ -318,18 +318,34 @@ impl Live {
         let (key, urn, plan) = {
             let state = self.state.read().expect("HAP graph lock");
             let device = state.thermostat(aid)?;
-            let plan =
-                controls::climate_plan(device.controls.as_ref()?, writes, |key| state.value(key))?;
+            let group = device.controls.as_ref()?;
+            let Some(plan) = controls::climate_plan(group, writes, |key| state.value(key)) else {
+                tracing::warn!(
+                    fields = writes.len(),
+                    "HomeKit thermostat command could not be planned"
+                );
+                return None;
+            };
             (device.key.clone(), device.urn.clone(), plan)
         };
+        let planned = plan.commands.len();
+        tracing::debug!(planned, "HomeKit thermostat provider writes planned");
         let count = match self
             .devices
             .write_properties(key, urn, plan.commands.clone())
             .await
         {
             Ok(count) => count,
-            Err(error) => return Some(Err(error)),
+            Err(error) => {
+                tracing::warn!(planned, reason = ?error, "HomeKit thermostat provider transaction failed");
+                return Some(Err(error));
+            }
         };
+        tracing::info!(
+            planned,
+            acknowledged = count,
+            "HomeKit thermostat provider writes completed"
+        );
         self.update(
             graph,
             plan.commands

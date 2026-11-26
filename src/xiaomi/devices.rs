@@ -22,6 +22,7 @@ use crate::{inventory, miot};
 #[derive(Clone)]
 pub(crate) struct Devices(pub(super) Arc<Inner>);
 
+#[derive(Debug)]
 pub(crate) enum ReadError {
     Busy,
     Offline,

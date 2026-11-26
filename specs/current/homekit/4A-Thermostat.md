@@ -8,11 +8,11 @@ HAP service UUID `0000004A-0000-1000-8000-0026BB765291`. Published for qualifyin
 
 | Characteristic | Code | Wire format | Permissions | Metadata and mapping |
 | --- | --- | --- | --- | --- |
-| CurrentHeatingCoolingState | `0F` | `uint8` | `pr,ev` | `0` Off, `1` Heat, `2` Cool. Follows reported power and mode. Auto appears as `0` for this characteristic. |
-| TargetHeatingCoolingState | `33` | `uint8` | `pr,pw,ev` | `0` Off, `1` Heat, `2` Cool, `3` Auto. `valid-values` contains Off and the model's available choices. |
+| CurrentHeatingCoolingState | `0F` | `uint8` | `pr,ev` | `0` Off, `1` Heat, `2` Cool. Numeric bounds `0..2`, step `1`. Follows reported power and mode. Auto appears as `0` for this characteristic. |
+| TargetHeatingCoolingState | `33` | `uint8` | `pr,pw,ev` | `0` Off, `1` Heat, `2` Cool, `3` Auto. Numeric bounds `0..3`, step `1`. `valid-values` contains Off and the model's available choices. |
 | CurrentTemperature | `11` | `float` | `pr,ev` | Celsius `0..100`, step `0.1`. Maps the resolved ambient reading to the nearest endpoint when it lies outside that interval. |
 | TargetTemperature | `35` | `float` | `pr,pw,ev` | Celsius. The first and last native steps within `10..38 °C` define the published bounds. HomeFerry clamps reads to the bounds and quantizes writes to the available steps. The HAP step is `0.1`. |
-| TemperatureDisplayUnits | `36` | `uint8` | `pr,pw,ev` | `0` Celsius, `1` Fahrenheit. Session-independent in-memory display preference per accessory, default Celsius on restart. Temperature values on HAP always use Celsius. |
+| TemperatureDisplayUnits | `36` | `uint8` | `pr,pw,ev` | `0` Celsius, `1` Fahrenheit. Numeric bounds `0..1`, step `1`. Session-independent in-memory display preference per accessory, default Celsius on restart. Temperature values on HAP always use Celsius. |
 
 Off writes Xiaomi power `false` when the observed state is on or unavailable. Selecting a supported operating mode powers the device on first if needed, then applies the mode. A combined mode and temperature write processes mode before the requested setpoint. An active device in Dry or Fan reads as Cool. If HomeKit repeats the current displayed mode, HomeFerry preserves the Xiaomi mode. An explicit Cool selection that changes the displayed mode prefers the model's native Cool code, then Fan, then Dry when the preceding options are absent. If the model lacks Auto, a request for Auto uses the requested setpoint and observed ambient temperature to prefer Cool when the target is lower. Otherwise it prefers Heat, then falls back to the other available mode. The HomeKit mode list continues to reflect the actual model mappings.
 

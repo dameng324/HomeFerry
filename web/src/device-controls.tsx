@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, explain, HttpError, type ControlKind, type ControlValue, type Device, type DeviceChannel, type DevicePower, type LightLevel } from './api';
 import { Thermostat } from './thermostat';
 import { lightAppearance } from './light-appearance';
+import { confirmPower } from './power-confirmation';
+
+export const powerUnconfirmed = '米家已接收操作，暂未读到目标状态。';
 
 export function controlKind(device: Device): ControlKind | null {
   if (device.spec_type?.startsWith('urn:miot-spec-v2:device:switch:')) return 'switches';
@@ -113,7 +116,7 @@ export function PowerButton({ kind, label, on, busy, disabled, change, brightnes
   const light = kind === 'lights';
   return <button type="button" className={light ? 'power-control light-toggle' : 'power-control'}
     role={light ? undefined : 'switch'} aria-label={on === null ? `${label}，状态未知` : label}
-    aria-checked={light ? undefined : on ?? false} aria-pressed={light ? on ?? undefined : undefined}
+    aria-checked={light ? undefined : on ?? false} aria-pressed={light ? on ?? undefined : undefined} aria-busy={busy}
     disabled={disabled || busy || on === null} onClick={() => change(!on)}>
     {light
       ? <span className="light-toggle-icon" style={on === true ? lightAppearance(brightness, kelvin) : undefined}>
@@ -151,7 +154,6 @@ function LightAdjustment({ level, label, unit, disabled, apply }: {
 }
 
 function changeChannel(channel: DeviceChannel, command: ControlValue, acknowledged: boolean): DeviceChannel {
-  if (command.field === 'power') return { ...channel, on: acknowledged ? command.value : null };
   if (command.field !== 'mode' && command.field !== 'brightness' && command.field !== 'color_temperature') return channel;
   const level = channel[command.field];
   if (!level) return channel;
@@ -225,6 +227,34 @@ export function DeviceDialog({ device, kind, close, onPower }: {
     if (!channels || pending !== null || reading) return;
     setPending(channel.siid);
     setError('');
+    if (command.field === 'power') {
+      const update = (on: boolean | null) => channels.map(row => row.siid === channel.siid ? { ...row, on } : row);
+      const applyChannels = (rows: DeviceChannel[]) => {
+        setChannels(rows);
+        publishPower(rows);
+      };
+      try {
+        const result = await confirmPower({
+          requested: command.value,
+          write: () => api.writeDevice(kind, device.id, channel.siid, command),
+          read: async signal => {
+            const { channels: rows } = await api.deviceState(kind, device.id, signal);
+            const observed = rows.find(row => row.siid === channel.siid);
+            return observed ? { on: observed.on, rows } : undefined;
+          },
+          isBusy: error => error instanceof HttpError && error.status === 409,
+          acknowledged: () => applyChannels(update(command.value)),
+        });
+        applyChannels(result.observed?.rows ?? update(null));
+        if (!result.confirmed) setError(powerUnconfirmed);
+      } catch (cause) {
+        applyChannels(update(null));
+        setError(controlError(cause));
+      } finally {
+        setPending(null);
+      }
+      return;
+    }
     let acknowledged = false;
     try {
       await api.writeDevice(kind, device.id, channel.siid, command);
@@ -233,7 +263,7 @@ export function DeviceDialog({ device, kind, close, onPower }: {
       setError(controlError(cause));
     } finally {
       if (kind === 'air-conditioners') {
-        if (command.field === 'power' || command.field === 'mode') {
+        if (command.field === 'mode') {
           publishPower(channels.map(value => value.siid === channel.siid ? { ...value, on: null } : value));
         }
         setReading(true);
@@ -241,7 +271,7 @@ export function DeviceDialog({ device, kind, close, onPower }: {
       } else {
         const next = channels.map(value => value.siid === channel.siid ? changeChannel(value, command, acknowledged) : value);
         setChannels(next);
-        if (command.field === 'power' || command.field === 'brightness' || command.field === 'color_temperature') publishPower(next);
+        if (command.field === 'brightness' || command.field === 'color_temperature') publishPower(next);
       }
       setPending(null);
     }
@@ -249,15 +279,15 @@ export function DeviceDialog({ device, kind, close, onPower }: {
 
   return <dialog ref={dialog} className="device-dialog" aria-labelledby="device-dialog-title" onCancel={event => {
     event.preventDefault();
-    close();
+    if (pending === null) close();
   }} onClick={event => {
-    if (event.target !== event.currentTarget) return;
+    if (pending !== null || event.target !== event.currentTarget) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX >= rect.right || event.clientY < rect.top || event.clientY >= rect.bottom) close();
   }}>
     <header className="device-dialog-heading">
       <div><h2 id="device-dialog-title">{device.name}</h2>{device.model && <p>{device.model}</p>}</div>
-      <button type="button" className="icon-button" aria-label="关闭设备控制" onClick={close}>×</button>
+      <button type="button" className="icon-button" aria-label="关闭设备控制" disabled={pending !== null} onClick={close}>×</button>
     </header>
     <div className="device-dialog-body">
       {error && <p role="alert" className="device-control-error">{error}</p>}

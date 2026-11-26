@@ -237,7 +237,7 @@ pub(crate) async fn start(
         switch_name: settings.switch_name,
         second_switch: settings.second_switch,
         live: settings.live,
-        schema: 7,
+        schema: 8,
         firmware: env!("CARGO_PKG_VERSION").into(),
     };
     let store = Arc::new(Store::open(directory, topology.clone())?);

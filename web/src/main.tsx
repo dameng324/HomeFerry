@@ -2,7 +2,8 @@ import { StrictMode, useCallback, useEffect, useMemo, useState, type ReactNode }
 import { createRoot } from 'react-dom/client';
 import { api, explain, HttpError, type AccountStatus, type Device, type Inventory, type Management, type Selection, type Region } from './api';
 import { groupDevices } from './device-groups';
-import { controlKind, DeviceDialog, PowerButton, controlError, useDevicePower } from './device-controls';
+import { controlKind, DeviceDialog, PowerButton, controlError, powerUnconfirmed, useDevicePower } from './device-controls';
+import { confirmPower } from './power-confirmation';
 import './style.css';
 
 const paths = {
@@ -189,13 +190,22 @@ function App() {
     const current = devicePower.get(device.id);
     const kind = controlKind(device);
     if (pendingPower || pending || !kind || !current || current.primary === null) return;
+    const channel = current.primary;
     setPendingPower(device.id);
     setError('');
     setRequestId(null);
     setNotice('');
     try {
-      await api.writeDevice(kind, device.id, current.primary, { field: 'power', value });
-      updatePower({ ...current, on: value });
+      const result = await confirmPower({
+        requested: value,
+        write: () => api.writeDevice(kind, device.id, channel, { field: 'power', value }),
+        read: async signal => (await api.devicePower([device.id], signal))
+          .find(row => row.id === device.id && row.primary === channel),
+        isBusy: error => error instanceof HttpError && error.status === 409,
+        acknowledged: () => updatePower({ ...current, on: value }),
+      });
+      updatePower(result.observed ?? { ...current, on: null });
+      if (!result.confirmed) setError(powerUnconfirmed);
     } catch (cause) {
       updatePower({ ...current, on: null });
       setError(controlError(cause));
