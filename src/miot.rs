@@ -2,6 +2,35 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
+pub(crate) const P8: &str = "urn:miot-spec-v2:device:fan:0000A005:dmaker-p8:2";
+pub(crate) const M2: &str = "urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-m2:1";
+const AQ2: &str = "urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1";
+const XIAOMI_03: &str = "urn:miot-spec-v2:device:occupancy-sensor:0000A0BF:xiaomi-03:3";
+const T1: &str = "urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1";
+const T9: &str = "urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t9:1";
+
+#[derive(Clone, Copy)]
+pub(crate) enum RoomKind {
+    Climate,
+    Contact,
+    Presence,
+    Fan,
+    Purifier,
+}
+
+impl RoomKind {
+    pub(crate) fn from_urn(urn: &str) -> Option<Self> {
+        match urn {
+            T1 | T9 => Some(Self::Climate),
+            AQ2 => Some(Self::Contact),
+            XIAOMI_03 => Some(Self::Presence),
+            P8 => Some(Self::Fan),
+            M2 => Some(Self::Purifier),
+            _ => None,
+        }
+    }
+}
+
 mod controls;
 mod device_controls;
 mod light;
@@ -181,14 +210,10 @@ fn parse(body: &[u8], urn: &str) -> Result<Profile, ()> {
     if spec.urn != urn || !valid_urn(urn) {
         return Err(());
     }
-    let aq2 = urn == "urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1";
-    let presence = urn == "urn:miot-spec-v2:device:occupancy-sensor:0000A0BF:xiaomi-03:3";
-    let purifier = urn == controls::M2;
-    let combined_sensor = matches!(
-        urn,
-        "urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1"
-            | "urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t9:1"
-    );
+    let aq2 = urn == AQ2;
+    let presence = urn == XIAOMI_03;
+    let purifier = urn == M2;
+    let combined_sensor = matches!(urn, T1 | T9);
     let power = match name(urn, "device") {
         Some("light") => Some(Kind::Light),
         Some("outlet" | "power-strip") => Some(Kind::Outlet),
@@ -378,7 +403,7 @@ pub(crate) fn normalize(role: Role, value: Value) -> Option<Value> {
         Role::Illuminance => value
             .as_f64()
             .filter(|n| (0.0..=1000.0).contains(n))
-            .map(|n| Value::from(n.max(0.0001))),
+            .map(Value::from),
         Role::Particulates => value
             .as_f64()
             .filter(|n| (0.0..=600.0).contains(n))

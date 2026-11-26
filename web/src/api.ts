@@ -51,6 +51,14 @@ export interface Selection {
 
 export type ControlKind = 'switches' | 'lights' | 'air-conditioners' | 'airers' | 'bath-heaters';
 
+export type RoomState =
+  | { kind: 'contact'; open: boolean | null }
+  | { kind: 'climate'; temperature: number | null; humidity: number | null }
+  | { kind: 'presence'; occupied: boolean | null; illuminance: number | null }
+  | { kind: 'fan'; on: boolean | null; level: number | null; swing: boolean | null }
+  | { kind: 'purifier'; on: boolean | null; mode: 'auto' | 'sleep' | 'favorite' | null;
+      particulates: number | null; filter_life: number | null; temperature: number | null; humidity: number | null };
+
 export interface DevicePower {
   id: string;
   primary: number | null;
@@ -58,6 +66,7 @@ export interface DevicePower {
   on: boolean | null;
   brightness?: number;
   color_temperature?: number;
+  room_state?: RoomState;
 }
 
 export interface LightLevel {
@@ -130,8 +139,8 @@ export const api = {
   account: (): Promise<{ status: AccountStatus }> => request('/api/miot/auth/status').then(r => r.json()),
   inventory: (): Promise<Inventory> => request('/api/miot/inventory').then(r => r.json()),
   selection: (): Promise<Selection> => request('/api/miot/inventory/selection').then(r => r.json()),
-  devicePower: (ids: string[], signal?: AbortSignal): Promise<DevicePower[]> =>
-    postJson('/api/miot/controls/power', { ids }, signal).then(r => r.json()),
+  devicePower: (ids: string[], signal?: AbortSignal, includeRoomState = false): Promise<DevicePower[]> =>
+    postJson('/api/miot/controls/power', { ids, include_room_state: includeRoomState }, signal).then(r => r.json()),
   deviceState: (kind: ControlKind, id: string, signal?: AbortSignal): Promise<{ channels: DeviceChannel[] }> =>
     postJson(`/api/miot/${kind}/state`, { id }, signal).then(r => r.json()),
   writeDevice: (kind: ControlKind, id: string, siid: number, command: ControlValue) =>

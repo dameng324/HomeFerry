@@ -1,10 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Capability, Property, Role, Service, Spec, SpecProperty, name};
-
-const P8: &str = "urn:miot-spec-v2:device:fan:0000A005:dmaker-p8:2";
-pub(super) const M2: &str = "urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-m2:1";
+use super::{Capability, M2, P8, Property, Role, Service, Spec, SpecProperty, name};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) enum ControlGroup {

@@ -28,7 +28,7 @@ export function controlError(error: unknown) {
   return explain(error);
 }
 
-export function useDevicePower(enabled: boolean, paused: boolean, layout: string) {
+export function useDevicePower(enabled: boolean, paused: boolean, layout: string, focusedRoom: string | null) {
   const [values, setValues] = useState(() => new Map<string, DevicePower>());
   const revision = useRef(0);
 
@@ -52,10 +52,14 @@ export function useDevicePower(enabled: boolean, paused: boolean, layout: string
     async function poll() {
       if (reading || controller.signal.aborted || document.visibilityState !== 'visible') return;
       const ids = new Set<string>();
-      for (const card of document.querySelectorAll<HTMLElement>('[data-quick-power]')) {
-        const rect = card.getBoundingClientRect();
-        if (rect.bottom > 0 && rect.top < window.innerHeight && card.dataset.quickPower) {
-          ids.add(card.dataset.quickPower);
+      if (focusedRoom) {
+        ids.add(focusedRoom);
+      } else {
+        for (const card of document.querySelectorAll<HTMLElement>('[data-card-state]')) {
+          const rect = card.getBoundingClientRect();
+          if (rect.bottom > 0 && rect.top < window.innerHeight && card.dataset.cardState) {
+            ids.add(card.dataset.cardState);
+          }
         }
       }
       const visible = [...ids].slice(0, 24);
@@ -65,7 +69,7 @@ export function useDevicePower(enabled: boolean, paused: boolean, layout: string
       reading = true;
       const requestRevision = revision.current;
       try {
-        const rows = await api.devicePower(visible, controller.signal);
+        const rows = await api.devicePower(visible, controller.signal, true);
         if (controller.signal.aborted || revision.current !== requestRevision) return;
         last = key;
         lastRead = Date.now();
@@ -104,7 +108,7 @@ export function useDevicePower(enabled: boolean, paused: boolean, layout: string
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
     };
-  }, [enabled, paused, layout]);
+  }, [enabled, paused, layout, focusedRoom]);
 
   return { values, update };
 }

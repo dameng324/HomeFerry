@@ -23,16 +23,27 @@ use super::{Inner, access, complete, devices::relay_route, permit, rotate};
 use crate::{
     inventory::{Error, Snapshot},
     miot::{
-        self, ControlChannel, ControlKind, ControlMode, LevelProperty, Property, Role,
-        SwingProperty,
+        self, ControlChannel, ControlKind, ControlMode, LevelProperty, Profile, Property, Role,
+        RoomKind, SwingProperty,
     },
 };
+
+mod room_state;
+
+use room_state::RoomState;
 
 const MAX_CARDS: usize = 24;
 const MAX_CHANNELS: usize = 24;
 const MAX_CATALOG: usize = 128;
 type Channels = Arc<[ControlChannel]>;
-type CatalogEntry = (Instant, Result<Channels, StatusCode>);
+
+#[derive(Clone)]
+enum DashboardProfile {
+    Channels(Channels),
+    Room(Arc<Profile>),
+}
+
+type CatalogEntry = (Instant, Result<DashboardProfile, StatusCode>);
 
 pub(super) struct Catalog {
     endpoint: Url,
@@ -47,25 +58,41 @@ impl Catalog {
         }
     }
 
-    async fn resolve(&self, client: &reqwest::Client, urn: &str) -> Result<Channels, StatusCode> {
+    async fn channels(&self, client: &reqwest::Client, urn: &str) -> Result<Channels, StatusCode> {
+        match self.resolve(client, urn).await? {
+            DashboardProfile::Channels(channels) => Ok(channels),
+            DashboardProfile::Room(_) => Err(StatusCode::UNPROCESSABLE_ENTITY),
+        }
+    }
+
+    async fn resolve(
+        &self,
+        client: &reqwest::Client,
+        urn: &str,
+    ) -> Result<DashboardProfile, StatusCode> {
         if let Some((expires, result)) = self.entries.lock().await.get(urn)
             && *expires > Instant::now()
         {
             return result.clone();
         }
-        let resolved = timeout(
-            Duration::from_secs(3),
-            miot::control_channels(client, &self.endpoint, urn),
-        )
-        .await
-        .map_err(|_| StatusCode::GATEWAY_TIMEOUT)
-        .and_then(|result| result.map_err(|_| StatusCode::BAD_GATEWAY))
-        .and_then(|channels| {
+        let resolved = timeout(Duration::from_secs(3), async {
+            if RoomKind::from_urn(urn).is_some() {
+                let profile = miot::spec(client, &self.endpoint, urn)
+                    .await
+                    .map_err(|_| StatusCode::BAD_GATEWAY)?;
+                return Ok(DashboardProfile::Room(Arc::new(profile)));
+            }
+            let channels = miot::control_channels(client, &self.endpoint, urn)
+                .await
+                .map_err(|_| StatusCode::BAD_GATEWAY)?;
             if channels.len() > MAX_CHANNELS {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
-            Ok(Channels::from(channels))
-        });
+            Ok(DashboardProfile::Channels(Channels::from(channels)))
+        })
+        .await
+        .map_err(|_| StatusCode::GATEWAY_TIMEOUT)
+        .flatten();
         let age = if resolved.is_ok() { 86400 } else { 30 };
         let mut entries = self.entries.lock().await;
         if entries.len() >= MAX_CATALOG
@@ -125,6 +152,8 @@ pub(super) fn router() -> Router<Arc<Inner>> {
 #[derive(Deserialize)]
 struct Cards {
     ids: Vec<String>,
+    #[serde(default)]
+    include_room_state: bool,
 }
 
 #[derive(Deserialize)]
@@ -172,6 +201,8 @@ struct PowerView {
     brightness: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color_temperature: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    room_state: Option<RoomState>,
 }
 
 #[derive(Serialize)]
@@ -241,7 +272,12 @@ struct Target<'a> {
 }
 
 impl<'a> Target<'a> {
-    fn find(snapshot: &'a Snapshot, id: &str, scope: Scope) -> Result<Self, StatusCode> {
+    fn find(
+        snapshot: &'a Snapshot,
+        id: &str,
+        scope: Scope,
+        include_room: bool,
+    ) -> Result<Self, StatusCode> {
         let device = snapshot
             .devices
             .iter()
@@ -253,6 +289,7 @@ impl<'a> Target<'a> {
             .filter(|urn| {
                 ControlKind::from_urn(urn)
                     .is_some_and(|kind| scope.0.is_none_or(|allowed| kind == allowed))
+                    || (include_room && scope.0.is_none() && RoomKind::from_urn(urn).is_some())
             })
             .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
         let (provider, split) =
@@ -312,7 +349,7 @@ async fn power(
     let mut seen = BTreeSet::new();
     for id in &request.ids {
         if seen.insert(id)
-            && let Ok(target) = Target::find(&snapshot, id, scope)
+            && let Ok(target) = Target::find(&snapshot, id, scope, request.include_room_state)
         {
             targets.push(target);
         }
@@ -332,10 +369,22 @@ async fn power(
         profiles.insert(urn, profile);
     }
     let mut keys = BTreeSet::new();
+    let mut rooms = Vec::new();
     let cards = targets
         .iter()
         .filter_map(|target| {
             let profile = profiles.get(target.urn)?.as_ref().ok()?;
+            let profile = match profile {
+                DashboardProfile::Channels(channels) => channels,
+                DashboardProfile::Room(profile) => {
+                    let kind = RoomKind::from_urn(target.urn)?;
+                    let mut profile = profile.as_ref().clone();
+                    profile.attach(target.provider);
+                    keys.extend(room_state::keys(&profile).cloned());
+                    rooms.push((target.id, kind, profile));
+                    return None;
+                }
+            };
             let mut channels = target.channels(profile);
             let first = channels.next();
             let count = first.map_or(0, |_| channels.count() + 1);
@@ -374,8 +423,18 @@ async fn power(
                     color_temperature: first
                         .and_then(|channel| channel.color_temperature)
                         .and_then(level),
+                    room_state: None,
                 }
             })
+            .chain(rooms.into_iter().map(|(id, kind, profile)| PowerView {
+                id: id.into(),
+                channels: 0,
+                primary: None,
+                on: None,
+                brightness: None,
+                color_temperature: None,
+                room_state: Some(RoomState::read(kind, &profile, |key| values.get(key))),
+            }))
             .collect(),
     ))
 }
@@ -386,8 +445,8 @@ async fn state(
     Json(request): Json<DeviceRequest>,
 ) -> Result<Json<Value>, StatusCode> {
     let snapshot = snapshot(&inner).await?;
-    let target = Target::find(&snapshot, &request.id, scope)?;
-    let profile = inner.controls.resolve(&inner.client, target.urn).await?;
+    let target = Target::find(&snapshot, &request.id, scope, false)?;
+    let profile = inner.controls.channels(&inner.client, target.urn).await?;
     let channels = target.channels(&profile).collect::<Vec<_>>();
     let fields = channels
         .iter()
@@ -506,8 +565,8 @@ async fn write(
     Json(request): Json<WriteRequest>,
 ) -> Result<StatusCode, StatusCode> {
     let snapshot = snapshot(&inner).await?;
-    let target = Target::find(&snapshot, &request.id, scope)?;
-    let profile = inner.controls.resolve(&inner.client, target.urn).await?;
+    let target = Target::find(&snapshot, &request.id, scope, false)?;
+    let profile = inner.controls.channels(&inner.client, target.urn).await?;
     let channel = target
         .channels(&profile)
         .find(|channel| channel.siid == request.siid)
@@ -629,29 +688,33 @@ async fn read(
     let operation = permit(&inner)?;
     complete(operation, async move {
         check_snapshot(&inner, &snapshot).await?;
-        let batch = keys.iter().cloned().collect::<Vec<_>>();
-        let session = access(&inner).await?;
-        let mut rows = inner.cloud.read(&inner.client, &session, &batch).await;
-        if rows.as_ref().err() == Some(&Error::Unauthorized) {
-            rotate(&inner).await?;
-            check_snapshot(&inner, &snapshot).await?;
-            let session = access(&inner).await?;
-            rows = inner.cloud.read(&inner.client, &session, &batch).await;
-        }
-        let mut seen = BTreeSet::new();
+        let properties = keys.into_iter().collect::<Vec<_>>();
+        let mut session = access(&inner).await?;
+        let mut renewed = false;
         let mut values = BTreeMap::new();
-        for row in rows.map_err(cloud_status)? {
-            if !keys.contains(&row.key) {
-                continue;
+        for batch in properties.chunks(100) {
+            let mut rows = inner.cloud.read(&inner.client, &session, batch).await;
+            if !renewed && rows.as_ref().err() == Some(&Error::Unauthorized) {
+                rotate(&inner).await?;
+                check_snapshot(&inner, &snapshot).await?;
+                session = access(&inner).await?;
+                renewed = true;
+                rows = inner.cloud.read(&inner.client, &session, batch).await;
             }
-            if !seen.insert(row.key.clone()) {
-                values.remove(&row.key);
-                continue;
-            }
-            if row.code == 0
-                && let Some(value) = row.value
-            {
-                values.insert(row.key, value);
+            let mut seen = BTreeSet::new();
+            for row in rows.map_err(cloud_status)? {
+                if batch.binary_search(&row.key).is_err() {
+                    continue;
+                }
+                if !seen.insert(row.key.clone()) {
+                    values.remove(&row.key);
+                    continue;
+                }
+                if row.code == 0
+                    && let Some(value) = row.value
+                {
+                    values.insert(row.key, value);
+                }
             }
         }
         Ok(values)

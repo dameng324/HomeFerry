@@ -206,6 +206,7 @@ async fn scenario() {
     .await;
     assert!(!shielded.status().is_success());
     assert!(cloud.room_writes.lock().unwrap().is_empty());
+    verify_dashboard(app, &cloud).await;
     for (id, _) in DEVICES.into_iter().filter(|(id, _)| *id != "protected") {
         choose(app, id, true).await;
     }
@@ -344,6 +345,86 @@ async fn scenario() {
     bridge.shutdown().await.unwrap();
     manage.drain().await.unwrap();
     provider_task.abort();
+}
+
+async fn verify_dashboard(app: &Router, cloud: &Provider) {
+    let body = json!({
+        "ids":["contact","presence","t1","t9","fan","purifier","protected","switch","fan"],
+        "include_room_state":true,
+    });
+    let load = || control_request(app, "controls/power", ORIGIN, body.clone());
+    let blocked = control_request(app, "controls/power", "http://example.test", body.clone()).await;
+    assert_eq!(blocked.status(), StatusCode::FORBIDDEN);
+    let legacy = control_request(
+        app,
+        "controls/power",
+        ORIGIN,
+        json!({"ids":["fan","protected"]}),
+    )
+    .await;
+    assert_eq!(switch_json(legacy).await, json!([]));
+    let values = switch_json(load().await).await;
+    let rows: BTreeMap<_, _> = values
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["id"].as_str().unwrap(), row))
+        .collect();
+    assert_eq!(values.as_array().unwrap().len(), 7);
+    assert!(!rows.contains_key("protected"));
+    assert_eq!(rows["switch"]["on"], false);
+    assert_eq!(
+        rows["contact"]["room_state"],
+        json!({"kind":"contact","open":false})
+    );
+    assert_eq!(
+        rows["presence"]["room_state"],
+        json!({"kind":"presence","occupied":false,"illuminance":0.0})
+    );
+    assert_eq!(
+        rows["fan"]["room_state"],
+        json!({"kind":"fan","on":false,"level":1,"swing":false})
+    );
+    assert_eq!(
+        rows["purifier"]["room_state"],
+        json!({"kind":"purifier","on":false,"mode":"sleep","particulates":42.0,"filter_life":80.0,"temperature":23.0,"humidity":42.0})
+    );
+    assert_eq!(
+        rows["t1"]["room_state"],
+        json!({"kind":"climate","temperature":20.8,"humidity":50.0})
+    );
+    assert_eq!(
+        rows["t9"]["room_state"],
+        json!({"kind":"climate","temperature":21.4,"humidity":63.0})
+    );
+    {
+        let mut state = cloud.room_values.lock().unwrap();
+        state.insert(("presence".into(), 2, 1078), json!(2));
+        state.insert(("t9".into(), 3, 1001), json!(-7.3));
+        state.remove(&("t9".into(), 3, 1002));
+    }
+    let partial = switch_json(load().await).await;
+    let state = |id: &str| {
+        &partial
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()["room_state"]
+    };
+    assert_eq!(
+        *state("presence"),
+        json!({"kind":"presence","occupied":null,"illuminance":0.0})
+    );
+    assert_eq!(
+        *state("t9"),
+        json!({"kind":"climate","temperature":-7.3,"humidity":null})
+    );
+    let mut state = cloud.room_values.lock().unwrap();
+    state.insert(("presence".into(), 2, 1078), json!(0));
+    state.insert(("t9".into(), 3, 1001), json!(21.4));
+    state.insert(("t9".into(), 3, 1002), json!(63));
+    assert!(cloud.room_writes.lock().unwrap().is_empty());
 }
 
 async fn wait_value(session: &SecureSession, (aid, iid): (u64, u64), expected: Value) {

@@ -842,10 +842,10 @@ fn secondary_value(kind: Kind, value: &Value) -> Option<Value> {
 }
 
 fn exposed_value(role: Role, value: &Value) -> Option<Value> {
-    if role == Role::Temperature {
-        controls::current_temperature(value)
-    } else {
-        Some(value.clone())
+    match role {
+        Role::Temperature => controls::current_temperature(value),
+        Role::Illuminance => value.as_f64().map(|lux| Value::from(lux.max(0.0001))),
+        _ => Some(value.clone()),
     }
 }
 
