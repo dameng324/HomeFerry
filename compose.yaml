@@ -1,5 +1,6 @@
 services:
   homeferry:
+    image: ${HOMEFERRY_IMAGE:-homeferry:local}
     build: .
     network_mode: host
     user: "${HOMEFERRY_UID:-1000}:${HOMEFERRY_GID:-1000}"

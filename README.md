@@ -1,12 +1,34 @@
-# HomeFerry
+<h1 align="center">HomeFerry</h1>
+<p align="center">Bridge Xiaomi Home devices into Apple Home with a standalone Rust service.</p>
 
-> A lightweight, standalone smart home bridge written in Rust. Ferry your devices across ecosystems.
+<p align="center">
+  <a href="https://github.com/dameng324/HomeFerry/actions/workflows/rust.yml"><img alt="Windows and Linux CI" src="https://github.com/dameng324/HomeFerry/actions/workflows/rust.yml/badge.svg"></a>
+  <a href="https://github.com/dameng324/HomeFerry/actions/workflows/docker-hub.yml"><img alt="Docker Hub release workflow" src="https://github.com/dameng324/HomeFerry/actions/workflows/docker-hub.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-137a6e"></a>
+</p>
 
-HomeFerry connects Xiaomi Home directly to an opt-in native HomeKit IP bridge for selected switches, outlets, lights, curtains, air conditioners, and temperature and humidity sensors. The dashboard uses Xiaomi's QR sign-in by default and includes device discovery and bridge selection. Live Xiaomi sign-in, inventory, iPhone pairing and light control have been exercised on Windows. Curtain and air conditioner actuation await a physical check.
+<p align="center">
+  <a href="#quick-start">Quick start</a> · <a href="#device-support">Devices</a> · <a href="specs/current/homekit-bridge.md">HomeKit setup</a> · <a href="specs/current/deployment.md">Deployment</a>
+</p>
 
-## Run on Windows
+## What HomeFerry does
 
-Install stable Rust (MSVC with the Visual Studio C++ Build Tools) and Node.js 22.12 or newer. Run from the repository root in PowerShell:
+- Scan a Xiaomi-hosted QR code to load your homes, rooms and devices into a local web dashboard.
+- Use supported device controls in the browser and choose which accessories to bridge. The selection toggle lists the features a model can expose to Apple Home.
+- Pair the native HomeKit IP bridge on your LAN. HomeFerry stores accessory identities and pairings in its private state directory.
+
+```mermaid
+flowchart LR
+    Xiaomi["Xiaomi Home"] <-->|"Signed regional requests"| Ferry["HomeFerry"]
+    Ferry <-->|"Native HomeKit IP"| Apple["Apple Home"]
+    Browser["Local web dashboard"] <-->|"Loopback HTTP"| Ferry
+```
+
+## Quick start
+
+### Windows
+
+Install stable Rust with the MSVC toolchain and Visual Studio C++ Build Tools. The frontend build uses Node.js 22.12 or newer.
 
 ```powershell
 npm ci --prefix web
@@ -14,30 +36,43 @@ npm run build --prefix web
 cargo run --locked --release
 ```
 
-Open `http://127.0.0.1:8080/` for the [Web dashboard](specs/current/dashboard.md). The installed `homeferry.exe` uses the embedded frontend and needs no Node.js or WSL at runtime. The `/healthz` endpoint returns HTTP 200 with `{"status":"ok"}`. Set `HOMEFERRY_PORT` to change the port and `RUST_LOG` to adjust logging. The listener is IPv4 loopback-only. Stop the process with Ctrl+C. On Unix, SIGTERM also initiates graceful shutdown.
+Open `http://127.0.0.1:8080/`, choose **Connections**, and scan the Xiaomi QR code. Open **Devices** to refresh the list and select accessories. Set up the HAP listener and private setup code to pair the bridge with Apple Home. The release executable embeds the dashboard and runs on its own. [HomeKit setup](specs/current/homekit-bridge.md)
 
-## Xiaomi connection and HomeKit
+### Linux with Docker Compose
 
-- Xiaomi sign-in uses a QR code from Xiaomi's account service. [Account authorization](specs/current/authentication.md)
-- Refresh the Xiaomi device list and choose supported devices for the bridge. [Device discovery](specs/current/device-discovery.md)
-- Configure a trusted LAN interface and private pairing code to enable the native bridge. [HomeKit bridge](specs/current/homekit-bridge.md)
-- See the supported device types and optional Docker deployment. [Capabilities](specs/current/xiaomi-homekit.md) · [Deployment](specs/current/deployment.md)
+The Compose file uses host networking for HomeKit discovery and binds the management service to loopback. Set up `data/config/hap.json`, `data/config/hap-code` and `data/state` before starting it. Use the deployment guide for configuration, image pulls and trusted SSH access. [Docker deployment](specs/current/deployment.md)
 
-The full acceptance run still requires a Xiaomi account and an iPhone with a real device. [Acceptance checklist](docs/mvp-testing.md) · [Windows troubleshooting](docs/manual-testing.md)
+```sh
+export HOMEFERRY_UID=$(id -u) HOMEFERRY_GID=$(id -g)
+docker compose up --build -d
+curl -fsS http://127.0.0.1:8080/healthz
+```
+
+## Device support
+
+| Device | Examples of HomeKit features |
+| --- | --- |
+| Aqara wall switches and Yeelight lamps | Power, with model-specific brightness and color temperature |
+| Aqara curtains and Xiaomi air conditioners | Curtain position and native thermostat controls |
+| Aqara contact, MiaoMiaoCe climate and Xiaomi presence sensors | Contact, temperature, humidity, occupancy and illuminance |
+| P8 fan and M2 purifier | Discrete speed and swing, purifier modes, air quality and filter life |
+| M1 Super airer and Viomi V1 bath heater | Separate airer lift and light accessories, and bath heater lighting |
+
+The dashboard also covers model-specific appliance features such as vacuum docking, TV and speaker volume, and laundry settings. Check the mapping contract for supported model revisions and the controls each integration exposes. [HomeKit device support](specs/current/xiaomi-homekit.md) · [Dashboard controls](specs/current/dashboard.md)
 
 ## Development
 
-Install [Lefthook](https://lefthook.dev/installation/) and run `lefthook install` once per clone. On commits with staged changes, the hook checks Rust formatting for the service and the isolated HAP probe against the working tree. Run `lefthook run pre-commit --force` to check both without staging files.
+Run `lefthook install` once per clone to enable formatting checks on commit.
 
 ```sh
+npm test --prefix web
+npm run build --prefix web
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 cargo build --locked --release
 ```
 
-Read the current contract and the feature workflow before changing the service. See [current specs](specs/current/overview.md), [specs guide](specs/README.md) and [agent guide](AGENTS.md).
+See the specs and acceptance checklist for live device and controller verification. Git version tags trigger the Linux image workflow. [Specs](specs/current/overview.md) · [Acceptance checklist](docs/mvp-testing.md) · [Docker Hub releases](specs/current/deployment.md#docker-hub-releases)
 
-See the roadmap, upstream research and isolated HAP probe for the path to device bridging. [Roadmap](docs/roadmap.md) · [Research](docs/upstream-research.md) · [Probe](experiments/hap-probe/README.md)
-
-HomeFerry source is released under the [MIT license](LICENSE).
+HomeFerry is released under the [MIT license](LICENSE).

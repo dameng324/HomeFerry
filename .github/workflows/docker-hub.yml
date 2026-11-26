@@ -1,0 +1,87 @@
+name: Docker Hub release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-hub-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DOCKERHUB_ORGANIZATION: ${{ vars.DOCKERHUB_ORGANIZATION }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Validate release tag
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import tomllib
+
+          tag = os.environ['GITHUB_REF_NAME']
+          with open('Cargo.toml', 'rb') as manifest:
+              version = tomllib.load(manifest)['package']['version']
+          if not re.fullmatch(r'v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', tag) or tag != f'v{version}':
+              raise SystemExit(f'Expected a stable release tag matching Cargo.toml (v{version}).')
+          PY
+      - name: Build Linux image
+        run: |
+          docker build --pull --platform linux/amd64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
+            --label 'org.opencontainers.image.licenses=MIT' \
+            --tag "homeferry-release:$GITHUB_REF_NAME" .
+      - name: Smoke-test health and embedded dashboard
+        run: |
+          container=$(docker run --detach --network none --read-only --cap-drop ALL \
+            --tmpfs /state:mode=0700,uid=10001,gid=10001 "homeferry-release:$GITHUB_REF_NAME")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          for attempt in {1..20}; do
+            if docker exec "$container" curl -fsS --max-time 2 http://127.0.0.1:8080/healthz; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "$container" curl -fsS --max-time 2 http://127.0.0.1:8080/healthz |
+            jq -e '.status == "ok"'
+          for asset in / /ui-assets/app.js /ui-assets/app.css; do
+            docker exec "$container" curl -fsS --max-time 2 --output /dev/null "http://127.0.0.1:8080$asset"
+          done
+      - name: Check Docker Hub OIDC configuration
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
+        run: |
+          if [[ ! "$DOCKERHUB_ORGANIZATION" =~ ^[a-z0-9][a-z0-9_-]*$ || -z "$DOCKERHUB_OIDC_CONNECTIONID" ]]; then
+            echo '::error::Set DOCKERHUB_ORGANIZATION and DOCKERHUB_OIDC_CONNECTIONID for a Docker Hub organization with Image Push access to homeferry.'
+            exit 1
+          fi
+      - name: Sign in to Docker Hub with OIDC
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
+        with:
+          registry: docker.io
+          username: ${{ vars.DOCKERHUB_ORGANIZATION }}
+      - name: Publish version and latest tags
+        run: |
+          image="docker.io/$DOCKERHUB_ORGANIZATION/homeferry"
+          for tag in "$GITHUB_REF_NAME" latest; do
+            docker tag "homeferry-release:$GITHUB_REF_NAME" "$image:$tag"
+            docker push "$image:$tag"
+          done
+          printf 'Published `%s:%s` and `%s:latest`.\n' "$image" "$GITHUB_REF_NAME" "$image" >> "$GITHUB_STEP_SUMMARY"
