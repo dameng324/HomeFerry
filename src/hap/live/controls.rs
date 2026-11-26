@@ -106,6 +106,8 @@ pub(in crate::hap) enum Encoding {
     Scalar(Role),
     LightLevel(HapLightLevel),
     Position,
+    AirerTarget { up: u8, down: u8 },
+    AirerHold(u8),
 }
 
 impl Encoding {
@@ -113,6 +115,9 @@ impl Encoding {
         match self {
             Self::Scalar(role) => miot::normalize(*role, value.clone()),
             Self::LightLevel(level) => level.observe(value),
+            Self::AirerTarget { up, down } => {
+                airer_position(value, *up, *down).map(|position| json!(position))
+            }
             _ => None,
         }
     }
@@ -122,6 +127,12 @@ impl Encoding {
             Self::Scalar(role) => miot::normalize(*role, value.clone()),
             Self::LightLevel(level) => level.encode(value),
             Self::Position => position(value),
+            Self::AirerTarget { up, down } => match value.as_u64()? {
+                0 => Some(json!(down)),
+                100 => Some(json!(up)),
+                _ => None,
+            },
+            Self::AirerHold(pause) => (power_state(value)?).then(|| json!(pause)),
         }
     }
 }
@@ -139,7 +150,14 @@ impl Characteristic<'_> {
     pub(super) fn json(&self) -> Value {
         let writable = self.control.is_some()
             || matches!(self.iid, HVAC_MODE_IID | HVAC_TEMP_IID | HVAC_UNITS_IID);
-        let mut data = json!({"iid":self.iid,"type":self.ty,"format":self.format,"perms":if writable { vec!["pr","pw","ev"] } else { vec!["pr","ev"] }});
+        let perms = if self.ty == "6F" {
+            vec!["pw"]
+        } else if writable {
+            vec!["pr", "pw", "ev"]
+        } else {
+            vec!["pr", "ev"]
+        };
+        let mut data = json!({"iid":self.iid,"type":self.ty,"format":self.format,"perms":perms});
         data.as_object_mut()
             .expect("characteristic object")
             .extend(self.metadata.as_object().expect("metadata object").clone());
@@ -152,7 +170,7 @@ impl Characteristic<'_> {
 
 pub(super) fn service_type(group: &ControlGroup) -> &'static str {
     match group {
-        ControlGroup::Curtain { .. } => "8C",
+        ControlGroup::Curtain { .. } | ControlGroup::Airer { .. } => "8C",
         ControlGroup::AirConditioner { .. } => "4A",
     }
 }
@@ -207,6 +225,55 @@ pub(super) fn characteristics<'a>(
                     json!({"minValue":0,"maxValue":2,"minStep":1}),
                     motion.map(|state| json!(state)),
                     None,
+                ),
+            ]
+        }
+        ControlGroup::Airer {
+            motor,
+            commands: [up, down, pause],
+        } => {
+            let estimate = lookup(motor)
+                .and_then(|value| airer_position(value, *up, *down))
+                .unwrap_or(50);
+            let percent = json!({"unit":"percentage","minValue":0,"maxValue":100,"minStep":1});
+            vec![
+                new(
+                    1,
+                    "6D",
+                    "uint8",
+                    percent.clone(),
+                    Some(json!(estimate)),
+                    None,
+                ),
+                new(
+                    2,
+                    "7C",
+                    "uint8",
+                    percent,
+                    Some(json!(estimate)),
+                    Some((
+                        motor,
+                        Encoding::AirerTarget {
+                            up: *up,
+                            down: *down,
+                        },
+                    )),
+                ),
+                new(
+                    3,
+                    "72",
+                    "uint8",
+                    json!({"minValue":0,"maxValue":2,"minStep":1}),
+                    Some(json!(2)),
+                    None,
+                ),
+                new(
+                    5,
+                    "6F",
+                    "bool",
+                    json!({}),
+                    None,
+                    Some((motor, Encoding::AirerHold(*pause))),
                 ),
             ]
         }
@@ -270,6 +337,14 @@ pub(super) fn characteristics<'a>(
                 ),
             ]
         }
+    }
+}
+
+fn airer_position(value: &Value, up: u8, down: u8) -> Option<u8> {
+    match u8::try_from(value.as_u64()?).ok()? {
+        command if command == up => Some(100),
+        command if command == down => Some(0),
+        _ => None,
     }
 }
 

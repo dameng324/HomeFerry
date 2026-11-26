@@ -21,6 +21,8 @@ const KINDS: &[&str] = &[
 ];
 const RELAY_SPEC: &str = "urn:miot-spec-v2:device:switch:0:fixture-relay:1";
 const CLIMATE_SPEC: &str = "urn:miot-spec-v2:device:air-conditioner:0:fixture-climate:1";
+const AIRER_SPEC: &str = "urn:miot-spec-v2:device:airer:0000A00D:mrbond-m1super:1";
+const BATH_SPEC: &str = "urn:miot-spec-v2:device:bath-heater:0000A028:viomi-v1:1";
 const PIN: &str = "246-81-357";
 const MEDIA: &str = "application/hap+json";
 
@@ -48,6 +50,10 @@ struct Provider {
     light_kelvin: AtomicUsize,
     light_mode: AtomicU8,
     include_basic_light: AtomicBool,
+    include_compound: AtomicBool,
+    airer_light: AtomicBool,
+    bath_light: AtomicBool,
+    lift_writes: std::sync::Mutex<Vec<u64>>,
     relay_s3: AtomicBool,
     relay_mode: AtomicU8,
     writes: AtomicUsize,
@@ -70,6 +76,26 @@ async fn spec(
     assert!(headers.get(header::COOKIE).is_none());
     assert!(headers.get("x-client-appid").is_none());
     let ty = &params["type"];
+    if matches!(ty.as_str(), AIRER_SPEC | BATH_SPEC) {
+        let light = if ty == AIRER_SPEC { 3 } else { 2 };
+        let mut services = vec![
+            json!({"iid":light,"type":"urn:miot-spec-v2:service:light:0","properties":[
+                {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]}
+            ]}),
+        ];
+        if ty == AIRER_SPEC {
+            services.push(json!({"iid":2,"type":"urn:miot-spec-v2:service:airer:0","properties":[
+                {"iid":1,"type":"urn:miot-spec-v2:property:motor-control:0","format":"uint8","access":["write"],"value-list":[
+                    {"value":0,"description":"Pause"},{"value":1,"description":"Up"},{"value":2,"description":"Down"}
+                ]}
+            ]}));
+        } else {
+            services.push(json!({"iid":3,"type":"urn:miot-spec-v2:service:ptc-bath-heater:0","properties":[
+                {"iid":4,"type":"urn:miot-spec-v2:property:heating:0","format":"bool","access":["read","write"]}
+            ]}));
+        }
+        return Json(json!({"type":ty,"services":services}));
+    }
     if ty == RELAY_SPEC {
         let properties = json!([
             {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]},
@@ -161,7 +187,9 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                 json!({"did":id,"name":name,"spec_type":CLIMATE_SPEC,"isOnline":true})
             } else { json!({"did":id,"name":name,"spec_type":urn(id),"isOnline":true}) }
         }).chain(std::iter::once(json!({"did":"fixture-relay","name":"Parent relay","model":"lumi.ctrl_neutral2.v1","spec_type":RELAY_SPEC})))
-            .chain(state.include_basic_light.load(SeqCst).then(|| json!({"did":"basic-light","name":"Basic light","spec_type":"urn:miot-spec-v2:device:light:0:basic-fixture:1"}))).collect::<Vec<_>>()})),
+            .chain(state.include_basic_light.load(SeqCst).then(|| json!({"did":"basic-light","name":"Basic light","spec_type":"urn:miot-spec-v2:device:light:0:basic-fixture:1"})))
+            .chain(state.include_compound.load(SeqCst).then_some([("airer", AIRER_SPEC), ("bath-heater", BATH_SPEC)]).into_iter().flatten().map(|(id, urn)| json!({"did":id,"name":id,"spec_type":urn})))
+            .collect::<Vec<_>>()})),
         "/app/miotspec/prop/get" => {
             assert_eq!(request["datasource"], 1);
             envelope(Value::Array(
@@ -210,6 +238,8 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                             ("light", 2, 3) => (0, json!(state.light_mode.load(SeqCst))),
                             ("light", 2, 4) => (0, json!(state.light_kelvin.load(SeqCst))),
                             ("basic-light", 2, 1) => (0, json!(true)),
+                            ("airer", 3, 1) => (0, json!(state.airer_light.load(SeqCst))),
+                            ("bath-heater", 2, 1) => (0, json!(state.bath_light.load(SeqCst))),
                             ("fixture-relay", 2, 1) => (0, json!(true)),
                             ("fixture-relay", 3, 1) => (0, json!(state.relay_s3.load(SeqCst))),
                             ("fixture-relay", 2 | 3, 2) => (0, json!(format!("Relay {siid}"))),
@@ -238,6 +268,23 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                         .store(value.as_bool().unwrap(), SeqCst),
                     _ => panic!("unexpected fan-control property write"),
                 }
+                return envelope(json!([{"did":did,"siid":siid,"piid":piid,"code":0}]));
+            }
+            match (did, siid, piid) {
+                ("airer", 3, 1) => state.airer_light.store(value.as_bool().unwrap(), SeqCst),
+                ("bath-heater", 2, 1) => state.bath_light.store(value.as_bool().unwrap(), SeqCst),
+                ("airer", 2, 1) => state
+                    .lift_writes
+                    .lock()
+                    .unwrap()
+                    .push(value.as_u64().unwrap()),
+                _ => (),
+            }
+            if matches!(did, "airer" | "bath-heater") {
+                assert!(matches!(
+                    (did, siid, piid),
+                    ("airer", 2 | 3, 1) | ("bath-heater", 2, 1)
+                ));
                 return envelope(json!([{"did":did,"siid":siid,"piid":piid,"code":0}]));
             }
             let channel = if did == "fixture-relay" { 3 } else { 2 };
@@ -1084,6 +1131,84 @@ async fn dashboard_controls_thermostat_native_modes_and_optional_fan() {
         assert_eq!(take_writes(), [1]);
         assert_eq!(status().await["on"], false);
         server.abort();
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn compound_device_lights_and_airer_covering_use_distinct_properties() {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let cloud = Arc::new(Provider::default());
+        cloud.include_compound.store(true, SeqCst);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let fake = Router::new().route("/spec", get(spec)).fallback(post(provider)).with_state(cloud.clone());
+        let provider_task = tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
+        let directory = tempfile::tempdir().unwrap();
+        let dir = directory.path().join("state");
+        let manage = fixture_management(&root, &dir, Duration::from_secs(3));
+        seed(&manage).await;
+        let app = &manage.router;
+        assert_eq!(call(app, "POST", REFRESH).await.status(), StatusCode::NO_CONTENT);
+        let power = switch_json(control_request(app, "controls/power", ORIGIN, json!({"ids":["airer","bath-heater"]})).await).await;
+        assert_eq!(power, json!([
+            {"id":"airer","primary":3,"channels":1,"on":false},
+            {"id":"bath-heater","primary":2,"channels":1,"on":false}
+        ]));
+        let airer = switch_json(control_request(app,"airers/state",ORIGIN,json!({"id":"airer"})).await).await;
+        assert_eq!(airer["channels"][0]["lift"], true);
+        let bath = switch_json(control_request(app,"bath-heaters/state",ORIGIN,json!({"id":"bath-heater"})).await).await;
+        assert_eq!(bath, json!({"channels":[{"siid":2,"label":null,"on":false,"mode":null}]}));
+        let result = control_request(app,"bath-heaters/write",ORIGIN,json!({"id":"bath-heater","siid":3,"field":"power","value":true})).await;
+        assert_eq!(result.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(control_request(app,"bath-heaters/write",ORIGIN,json!({"id":"bath-heater","siid":2,"field":"power","value":true})).await.status(), StatusCode::NO_CONTENT);
+        assert!(cloud.bath_light.load(SeqCst));
+        for id in ["airer", "bath-heater"] { choose(app, id, true).await; }
+        let config = json!({"live":true,"port":0,"spec_url":format!("{root}/spec")}).to_string();
+        let (bridge, address) = launch(&config, &dir, manage.devices.clone()).await;
+        while bridge.status_reader().status().map(|status| serde_json::to_value(status).unwrap()["accessories"].clone()) != Some(json!(2)) {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+        let controller = ControllerKeypair::generate("compound-controller".into());
+        let (_, session) = hap_pairing::pair(HapConnection::connect(address).await.unwrap(), PIN, &controller).await.unwrap();
+        let graph = topology(&session, 3).await;
+        use CharacteristicType as C;
+        let cover = |ty| characteristic(&graph, ServiceType::WindowCovering, ty);
+        let current = cover(C::CurrentPosition);
+        let target = cover(C::TargetPosition);
+        let pause = cover(C::HoldPosition);
+        let rack = graph.iter().find(|a| a.aid == target.0).unwrap();
+        let bath = graph.iter().find(|a| a.aid != 1 && a.aid != target.0).unwrap();
+        assert_eq!(rack.services.len(), 3);
+        assert_eq!(bath.services.len(), 2);
+        assert!(bath.services.iter().any(|service| service.service_type == ServiceType::LightBulb));
+        let rack_light = characteristic(std::slice::from_ref(rack), ServiceType::LightBulb, C::On);
+        assert_eq!(command(&session, rack_light, json!(true)).await, 0);
+        assert!(cloud.airer_light.load(SeqCst));
+        assert_eq!(command(&session, target, json!(25)).await, -70410);
+        assert_eq!(command(&session, target, json!(100)).await, 0);
+        let read_position = || async {
+            let reply = session.request("GET", &format!("/characteristics?id={}.{}", current.0, current.1), MEDIA, &[]).await.unwrap();
+            serde_json::from_slice::<Value>(&reply.body).unwrap()["characteristics"][0]["value"].clone()
+        };
+        while read_position().await != 100 { tokio::time::sleep(Duration::from_millis(50)).await; }
+        loop {
+            let result = control_request(app,"airers/write",ORIGIN,json!({"id":"airer","siid":3,"field":"lift","value":"down"})).await;
+            if result.status() != StatusCode::CONFLICT {
+                assert_eq!(result.status(), StatusCode::NO_CONTENT);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        while read_position().await != 0 { tokio::time::sleep(Duration::from_millis(50)).await; }
+        assert_eq!(command(&session, pause, json!(true)).await, 0);
+        while read_position().await != 50 { tokio::time::sleep(Duration::from_millis(50)).await; }
+        let read_pause = session.request("GET", &format!("/characteristics?id={}.{}", pause.0, pause.1), MEDIA, &[]).await.unwrap();
+        assert_eq!(read_pause.status, 207);
+        assert_eq!(serde_json::from_slice::<Value>(&read_pause.body).unwrap()["characteristics"][0]["status"], -70405);
+        assert_eq!(cloud.lift_writes.lock().unwrap().as_slice(), [1, 2, 0]);
+        bridge.shutdown().await.unwrap();
+        manage.drain().await.unwrap();
+        provider_task.abort();
     }).await.unwrap();
 }
 

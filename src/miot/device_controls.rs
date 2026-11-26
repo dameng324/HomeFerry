@@ -13,12 +13,19 @@ pub(crate) enum ControlKind {
     Switch,
     Light,
     AirConditioner,
+    Airer,
+    BathHeater,
 }
 
 impl ControlKind {
     pub(crate) fn from_urn(urn: &str) -> Option<Self> {
         if !valid_urn(urn) {
             return None;
+        }
+        match super::controls::compound_kind(urn) {
+            Some("airer") => return Some(Self::Airer),
+            Some("bath-heater") => return Some(Self::BathHeater),
+            _ => (),
         }
         match name(urn, "device")? {
             "switch" => Some(Self::Switch),
@@ -31,7 +38,7 @@ impl ControlKind {
     fn service(self) -> &'static str {
         match self {
             Self::Switch => "switch",
-            Self::Light => "light",
+            Self::Light | Self::Airer | Self::BathHeater => "light",
             Self::AirConditioner => "air-conditioner",
         }
     }
@@ -46,6 +53,7 @@ pub(crate) struct ControlChannel {
     pub(crate) brightness: Option<LevelProperty>,
     pub(crate) color_temperature: Option<LevelProperty>,
     pub(crate) climate: Option<ClimateControls>,
+    pub(crate) lift: Option<(super::Property, [u8; 3])>,
 }
 
 #[derive(Clone)]
@@ -106,6 +114,7 @@ pub(crate) async fn control_channels(
         }
         let service_name = name(&service.urn, "service");
         if service_name != Some(kind.service())
+            && !(kind == ControlKind::Airer && service_name == Some("airer"))
             && !(kind == ControlKind::AirConditioner
                 && matches!(
                     service_name,
@@ -133,7 +142,7 @@ pub(crate) async fn control_channels(
             continue;
         };
         let light_level = |property, role| {
-            if kind != ControlKind::Light {
+            if kind.service() != "light" {
                 return None;
             }
             let property = find(property)?;
@@ -161,9 +170,15 @@ pub(crate) async fn control_channels(
             color_temperature: light_level("color-temperature", Role::ColorTemperature),
             climate: (kind == ControlKind::AirConditioner)
                 .then(|| climate_controls(service, &spec)),
+            lift: None,
         });
     }
     channels.sort_by_key(|channel| channel.siid);
+    if let Some(channel) = channels.first_mut()
+        && let Some(super::ControlGroup::Airer { motor, commands }) = super::controls::airer(&spec)
+    {
+        channel.lift = Some((motor, commands));
+    }
     Ok(channels)
 }
 

@@ -31,6 +31,8 @@ Pages use `<device-type-id>-<name>.md`, such as `0000A004-air-conditioner.md`. B
 | `0000A001` | [Light](0000A001-light.md) | Power and independently validated brightness and color temperature are published. |
 | `0000A002` | [Outlet and power strip](0000A002-outlet.md) | A qualifying `outlet` service publishes one Outlet per socket. |
 | `0000A003` | [Switch and split relay](0000A003-switch.md) | A `switch` device publishes qualifying `switch.on` channels. The Aqara aliases keep their existing identities. |
+| `0000A00D` | [Clothes airer](0000A00D-airer.md) | M1 Super light and lift commands with a HomeKit endpoint estimate. |
+| `0000A028` | [Bath heater](0000A028-bath-heater.md) | Viomi V1 light power. |
 | `0000A004` | [Air conditioner](0000A004-air-conditioner.md) | Native Thermostat with model-specific modes, one setpoint and ambient readings. |
 | `0000A005` | [Fan](0000A005-fan.md) | Candidate device control. Qualifying environment readings can publish today. |
 | `0000A006` | [Robot vacuum](0000A006-vacuum.md) | Candidate integration using model-specific actions and state. |

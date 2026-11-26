@@ -169,6 +169,7 @@ fn parse(body: &[u8], urn: &str) -> Result<Profile, ()> {
         Some("switch") => Some(Kind::Switch),
         _ => None,
     };
+    let supports_light = power == Some(Kind::Light) || controls::compound_kind(urn).is_some();
     let mut mapped = Vec::new();
     let mut services = std::collections::BTreeSet::new();
     for service in &spec.services {
@@ -178,7 +179,7 @@ fn parse(body: &[u8], urn: &str) -> Result<Profile, ()> {
         let svc = name(&service.urn, "service");
         let mut props = std::collections::BTreeSet::new();
         let mut roles = std::collections::BTreeSet::new();
-        let has_light_power = power == Some(Kind::Light)
+        let has_light_power = supports_light
             && svc == Some("light")
             && service.properties.iter().any(|property| {
                 name(&property.urn, "property") == Some("on")
@@ -214,9 +215,7 @@ fn parse(body: &[u8], urn: &str) -> Result<Profile, ()> {
                 (Some("light"), Some("color-temperature"), _) if has_light_power && writable => {
                     (Kind::Light, Role::ColorTemperature, true)
                 }
-                (Some("light"), Some("on"), Some(Kind::Light))
-                    if prop.format == "bool" && writable =>
-                {
+                (Some("light"), Some("on"), _) if has_light_power => {
                     (Kind::Light, Role::Power, true)
                 }
                 (Some("outlet"), Some("on"), Some(Kind::Outlet))

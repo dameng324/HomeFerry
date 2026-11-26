@@ -10,7 +10,13 @@ export function controlKind(device: Device): ControlKind | null {
   if (device.spec_type?.startsWith('urn:miot-spec-v2:device:switch:')) return 'switches';
   if (device.spec_type?.startsWith('urn:miot-spec-v2:device:light:')) return 'lights';
   if (device.spec_type?.startsWith('urn:miot-spec-v2:device:air-conditioner:')) return 'air-conditioners';
+  if (device.spec_type === 'urn:miot-spec-v2:device:airer:0000A00D:mrbond-m1super:1') return 'airers';
+  if (device.spec_type === 'urn:miot-spec-v2:device:bath-heater:0000A028:viomi-v1:1') return 'bath-heaters';
   return null;
+}
+
+function hasLightPower(kind: ControlKind) {
+  return kind === 'lights' || kind === 'airers' || kind === 'bath-heaters';
 }
 
 export function controlError(error: unknown) {
@@ -113,7 +119,7 @@ export function PowerButton({ kind, label, on, busy, disabled, change, brightnes
   brightness?: number | null;
   kelvin?: number | null;
 }) {
-  const light = kind === 'lights';
+  const light = hasLightPower(kind);
   return <button type="button" className={light ? 'power-control light-toggle' : 'power-control'}
     role={light ? undefined : 'switch'} aria-label={on === null ? `${label}，状态未知` : label}
     aria-checked={light ? undefined : on ?? false} aria-pressed={light ? on ?? undefined : undefined} aria-busy={busy}
@@ -171,6 +177,7 @@ export function DeviceDialog({ device, kind, close, onPower }: {
   const [reading, setReading] = useState(true);
   const [pending, setPending] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [liftNotice, setLiftNotice] = useState('');
   const [attempt, setAttempt] = useState(0);
 
   const publishPower = useCallback((values: DeviceChannel[]) => {
@@ -227,6 +234,7 @@ export function DeviceDialog({ device, kind, close, onPower }: {
     if (!channels || pending !== null || reading) return;
     setPending(channel.siid);
     setError('');
+    setLiftNotice('');
     if (command.field === 'power') {
       const update = (on: boolean | null) => channels.map(row => row.siid === channel.siid ? { ...row, on } : row);
       const applyChannels = (rows: DeviceChannel[]) => {
@@ -259,6 +267,7 @@ export function DeviceDialog({ device, kind, close, onPower }: {
     try {
       await api.writeDevice(kind, device.id, channel.siid, command);
       acknowledged = true;
+      if (command.field === 'lift') setLiftNotice('米家已接收升降指令。');
     } catch (cause) {
       setError(controlError(cause));
     } finally {
@@ -291,10 +300,11 @@ export function DeviceDialog({ device, kind, close, onPower }: {
     </header>
     <div className="device-dialog-body">
       {error && <p role="alert" className="device-control-error">{error}</p>}
+      {liftNotice && <p role="status">{liftNotice}</p>}
       {reading && !channels && <p role="status">正在读取设备状态…</p>}
       {channels?.length === 0 && <p>此设备没有可用的控制通道。</p>}
       {channels?.map((channel, index) => {
-        const name = channel.label || (kind === 'lights' && channels.length === 1 ? '灯光' : `通道 ${index + 1}`);
+        const name = channel.label || (hasLightPower(kind) && channels.length === 1 ? '灯光' : `通道 ${index + 1}`);
         const disabled = reading || pending !== null;
         if (channel.climate) {
           return <Thermostat key={channel.siid} channel={channel} climate={channel.climate} disabled={disabled}
@@ -309,6 +319,10 @@ export function DeviceDialog({ device, kind, close, onPower }: {
             apply={value => void apply(channel, { field: 'brightness', value })} />}
           {channel.color_temperature && <LightAdjustment key={`temperature:${attempt}:${channel.color_temperature.value}`} level={channel.color_temperature} label="色温" unit="K" disabled={disabled}
             apply={value => void apply(channel, { field: 'color_temperature', value })} />}
+          {channel.lift && <div className="thermostat-modes" role="group" aria-label="升降">
+            {([['up', '上升'], ['down', '下降'], ['pause', '暂停']] as const).map(([value, label]) =>
+              <button key={value} type="button" disabled={disabled} onClick={() => void apply(channel, { field: 'lift', value })}>{label}</button>)}
+          </div>}
           {channel.mode && <label className="device-channel-mode">
             <span>{kind === 'lights' ? '灯光模式' : '开关模式'}</span>
             <select value={channel.mode.value ?? ''} disabled={disabled || !channel.mode.writable} onChange={event => void apply(channel, { field: 'mode', value: Number(event.target.value) })}>

@@ -102,12 +102,22 @@ pub(super) fn router() -> Router<Arc<Inner>> {
         .route("/api/miot/air-conditioners/state", post(state))
         .route("/api/miot/air-conditioners/write", post(write))
         .layer(Extension(Scope(Some(ControlKind::AirConditioner))));
+    let airers = Router::new()
+        .route("/api/miot/airers/state", post(state))
+        .route("/api/miot/airers/write", post(write))
+        .layer(Extension(Scope(Some(ControlKind::Airer))));
+    let bath_heaters = Router::new()
+        .route("/api/miot/bath-heaters/state", post(state))
+        .route("/api/miot/bath-heaters/write", post(write))
+        .layer(Extension(Scope(Some(ControlKind::BathHeater))));
     let cards = Router::new()
         .route("/api/miot/controls/power", post(power))
         .layer(Extension(Scope(None)));
     switches
         .merge(lights)
         .merge(climate)
+        .merge(airers)
+        .merge(bath_heaters)
         .merge(cards)
         .layer(DefaultBodyLimit::max(8 * 1024))
 }
@@ -133,6 +143,15 @@ enum ControlValue {
     Fan { value: u8 },
     VerticalSwing { value: bool },
     HorizontalSwing { value: bool },
+    Lift { value: LiftCommand },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LiftCommand {
+    Up,
+    Down,
+    Pause,
 }
 
 #[derive(Deserialize)]
@@ -167,6 +186,8 @@ struct ChannelView<'a> {
     color_temperature: Option<LevelView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     climate: Option<ClimateView<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lift: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -428,6 +449,7 @@ async fn state(
                     .mode
                     .as_ref()
                     .map(|spec| mode_view(spec, value(spec.piid))),
+                lift: channel.lift.as_ref().map(|_| true),
                 climate: channel.climate.as_ref().map(|climate| {
                     let number = |address, min, max| {
                         at(address)
@@ -511,6 +533,7 @@ async fn write(
             .ok_or(unsupported)
     };
     let enable = climate.is_some() && matches!(request.command, ControlValue::Mode { .. });
+    let lift = matches!(request.command, ControlValue::Lift { .. });
     let ((siid, piid), value) = match request.command {
         ControlValue::Power { value } => basic(channel.power, json!(value)),
         ControlValue::Brightness { value } => level_write(channel.brightness, value)?,
@@ -547,6 +570,15 @@ async fn write(
         ControlValue::HorizontalSwing { value } => {
             swing_write(climate.and_then(|climate| climate.horizontal_swing), value)?
         }
+        ControlValue::Lift { value } => {
+            let (motor, [up, down, pause]) = channel.lift.as_ref().ok_or(unsupported)?;
+            let code = match value {
+                LiftCommand::Up => up,
+                LiftCommand::Down => down,
+                LiftCommand::Pause => pause,
+            };
+            ((motor.siid, motor.piid), json!(code))
+        }
     };
     let key = target.property(siid, piid);
     let power = enable.then(|| target.property(channel.siid, channel.power));
@@ -578,6 +610,9 @@ async fn write(
             .write(&inner.client, &session, &key, &value)
             .await
             .map_err(cloud_status)?;
+        if lift {
+            super::devices::record_lift(&inner, key, value).await;
+        }
         Ok(StatusCode::NO_CONTENT)
     })
     .await

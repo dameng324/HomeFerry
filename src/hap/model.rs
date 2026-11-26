@@ -216,11 +216,15 @@ impl Graph {
             let item = catalog_characteristic(&graph, aid, iid);
             let mut entry = json!({"aid": aid, "iid": iid});
             match item {
-                Some(item) if iid != 2 && item.get("value").is_none() => {
+                Some(item) if !has_permission(item, "pr") => {
+                    failed = true;
+                    entry["status"] = json!(-70405);
+                }
+                Some(item) if item.get("value").is_none() => {
                     failed = true;
                     entry["status"] = json!(-70402);
                 }
-                Some(item) if iid != 2 => {
+                Some(item) => {
                     entry["value"] = item["value"].clone();
                     if options.contains("type") {
                         entry["type"] = item["type"].clone();
@@ -245,10 +249,6 @@ impl Graph {
                     if options.contains("ev") {
                         entry["ev"] = json!(subscriptions.contains(&(aid, iid)));
                     }
-                }
-                Some(_) => {
-                    failed = true;
-                    entry["status"] = json!(-70405);
                 }
                 None => {
                     failed = true;
@@ -323,7 +323,11 @@ impl Graph {
                 && let Some(target) = live.capability(write.aid, write.iid)
             {
                 let mut status = 0;
-                if let Some(value) = write.value.as_ref() {
+                if write.ev.is_some()
+                    && target.as_ref().is_some_and(|target| target.hold_position())
+                {
+                    status = -70406;
+                } else if let Some(value) = write.value.as_ref() {
                     status = if write.iid == HVAC_UNITS_IID && live.is_thermostat(write.aid) {
                         if live.set_display_units(write.aid, value, self, source) {
                             returned = Some(value.clone());
@@ -369,7 +373,9 @@ impl Graph {
                         returned = response;
                         status
                     } else if let Some(target) = target {
-                        if target.is_light() {
+                        if target.hold_position() && boolean(value) == Some(false) {
+                            0
+                        } else if target.is_light() {
                             if !live_write {
                                 live_write = true;
                                 let writes = batch
@@ -507,6 +513,12 @@ impl Graph {
         }
         0
     }
+}
+
+fn has_permission(characteristic: &Value, permission: &str) -> bool {
+    characteristic["perms"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item == permission))
 }
 
 fn catalog_characteristic(catalog: &[Value], aid: u64, iid: u64) -> Option<&Value> {

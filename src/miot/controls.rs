@@ -11,6 +11,10 @@ pub(crate) enum ControlGroup {
         movement: Property,
         movement_codes: [u8; 3],
     },
+    Airer {
+        motor: Property,
+        commands: [u8; 3],
+    },
     AirConditioner {
         power: Property,
         mode: Property,
@@ -37,6 +41,14 @@ impl ControlGroup {
                 setpoint,
                 ..
             } => vec![power, mode, temperature, setpoint],
+            Self::Airer { .. } => Vec::new(),
+        }
+    }
+
+    pub(crate) fn tracks(&self, property: &Property) -> bool {
+        match self {
+            Self::Airer { motor, .. } => motor == property,
+            _ => self.properties().contains(&property),
         }
     }
 
@@ -55,6 +67,7 @@ impl ControlGroup {
                 setpoint,
                 ..
             } => vec![power, mode, temperature, setpoint],
+            Self::Airer { motor, .. } => vec![motor],
         };
         for property in properties {
             property.did = did.into();
@@ -176,7 +189,47 @@ impl Setpoint {
     }
 }
 
+pub(super) fn compound_kind(urn: &str) -> Option<&'static str> {
+    match urn {
+        "urn:miot-spec-v2:device:airer:0000A00D:mrbond-m1super:1" => Some("airer"),
+        "urn:miot-spec-v2:device:bath-heater:0000A028:viomi-v1:1" => Some("bath-heater"),
+        _ => None,
+    }
+}
+
+const AIRER_COMMANDS: [&str; 3] = ["Up", "Down", "Pause"];
+
+pub(super) fn airer(spec: &Spec) -> Option<ControlGroup> {
+    if compound_kind(&spec.urn) != Some("airer") {
+        return None;
+    }
+    let mut services = spec
+        .services
+        .iter()
+        .filter(|service| name(&service.urn, "service") == Some("airer"));
+    let service = services.next()?;
+    if services.next().is_some() {
+        return None;
+    }
+    let mut motors = service
+        .properties
+        .iter()
+        .filter(|property| name(&property.urn, "property") == Some("motor-control"));
+    let motor = motors.next()?;
+    if motors.next().is_some() || !motor.access.iter().any(|access| access == "write") {
+        return None;
+    }
+    let [up, down, pause] = codes(motor, AIRER_COMMANDS)?;
+    Some(ControlGroup::Airer {
+        motor: key(service, motor),
+        commands: [up?, down?, pause?],
+    })
+}
+
 pub(super) fn resolve(spec: &Spec, capabilities: &[Capability]) -> Option<ControlGroup> {
+    if compound_kind(&spec.urn) == Some("airer") {
+        return airer(spec);
+    }
     let device = name(&spec.urn, "device")?;
     let mut services = spec
         .services

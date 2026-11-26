@@ -49,7 +49,7 @@ export interface Selection {
   limit: number;
 }
 
-export type ControlKind = 'switches' | 'lights' | 'air-conditioners';
+export type ControlKind = 'switches' | 'lights' | 'air-conditioners' | 'airers' | 'bath-heaters';
 
 export interface DevicePower {
   id: string;
@@ -96,9 +96,11 @@ export interface DeviceChannel {
   brightness?: LightLevel;
   color_temperature?: LightLevel;
   climate?: ClimateState;
+  lift?: boolean;
 }
 
 export type ControlValue = { field: 'power'; value: boolean }
+  | { field: 'lift'; value: 'up' | 'down' | 'pause' }
   | { field: 'vertical_swing' | 'horizontal_swing'; value: boolean }
   | { field: 'mode' | 'brightness' | 'color_temperature' | 'target_temperature' | 'fan'; value: number };
 

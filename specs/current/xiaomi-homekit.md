@@ -13,6 +13,8 @@ The device's MIoT specification must expose the properties described below. A mo
 | Switch | `switch` device with a `switch` service and a readable and writable Boolean `on` | On and off. A split `lumi.ctrl_neutral2.v1` alias exposes its assigned relay using the matching parent device. |
 | Outlet and power strip | `outlet` or `power-strip` device with an `outlet` service and a readable and writable Boolean `on` | On and off. Outlet In Use follows the switch state. |
 | Light | `light` device and service with a readable and writable Boolean `on`, and optional readable and writable brightness percentages and Kelvin color temperature | On and off, brightness and color temperature where the device declares them |
+| Clothes airer | M1 Super revision 1 with a writable `motor-control` enum and a Boolean `light.on` | WindowCovering for the two endpoints and pause, plus Lightbulb. Position is estimated from acknowledged commands. |
+| Bath heater | Viomi V1 revision 1 with a Boolean `light.on` | Lightbulb |
 | Curtain | `curtain` service with readable current and writable target position from 0 to 100 percent, plus a recognized movement status | Open, close, position slider, and opening, closing or stopped state |
 | Air conditioner | `air-conditioner` service with power, a readable and writable mode enum, a writable Celsius setpoint range and a readable ambient temperature property | One primary Thermostat with Off, the supported Heat, Cool and Auto modes, current temperature and one shared target temperature. The current operating state follows the power and mode reported by Xiaomi. |
 | Temperature sensor or reading | Readable numeric `temperature` in Celsius from an `environment` or `temperature-sensor` service | Current temperature |
@@ -25,7 +27,7 @@ The device's MIoT specification must expose the properties described below. A mo
 | Curtains and blinds | Motor-only curtains, blinds without the specified curtain service, tilt, stop commands, obstruction events and motor calibration |
 | Air conditioning | Dedicated Dry and Fan modes, fan speed, swing, humidity setpoint, vendor presets and direct compressor state |
 | Switches, lights and outlets | Stateless buttons, scene switches, RGB color, and energy and power metering |
-| Other devices | Dedicated control for fans, air purifiers, humidifiers, heaters, bathroom heaters, locks, cameras, robot vacuums, doorbells and other device types outside the support table. Recognized temperature and humidity readings can still appear. |
+| Other devices | Dedicated control for fans, air purifiers, humidifiers, heaters, locks, cameras, robot vacuums, doorbells and other device types outside the support table. Recognized temperature and humidity readings can still appear. |
 | Integrations | Generic MIoT Actions, MQTT updates, third-party overrides, local gateway and LAN control |
 
 Specs are requested by public URN, without account credentials or device IDs, from `https://miot-spec.org/miot-spec-v2/instance` by default. A trusted HTTPS endpoint can be configured with `spec_url`. The resolver bounds response size, timeout and number of cached entries. Resolution is incremental. Allow several polling cycles for newly selected models.

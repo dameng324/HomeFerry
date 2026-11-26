@@ -22,6 +22,23 @@ use crate::{inventory, miot};
 #[derive(Clone)]
 pub(crate) struct Devices(pub(super) Arc<Inner>);
 
+#[derive(Clone)]
+pub(crate) struct LiftAcknowledgement {
+    pub(crate) link: [u8; 16],
+    pub(crate) property: miot::Property,
+    pub(crate) value: Value,
+}
+
+pub(super) async fn record_lift(inner: &Inner, property: miot::Property, value: Value) {
+    if let Some(credentials) = inner.account.lock().await.credentials.as_ref() {
+        let _ = inner.lift_commands.send(LiftAcknowledgement {
+            link: credentials.link,
+            property,
+            value,
+        });
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum ReadError {
     Busy,
@@ -260,6 +277,12 @@ fn selection_button(output: &mut String, id: &str, name: &str, selected: bool) {
 }
 
 impl Devices {
+    pub(crate) fn lift_acknowledgements(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<LiftAcknowledgement> {
+        self.0.lift_commands.subscribe()
+    }
+
     pub(crate) async fn link(&self) -> Option<[u8; 16]> {
         self.0
             .account
@@ -396,6 +419,27 @@ impl Devices {
         urn: String,
         commands: Vec<(miot::Property, Value)>,
     ) -> Result<usize, ReadError> {
+        self.write_commands(device_key, urn, commands, false).await
+    }
+
+    pub(crate) async fn write_lift(
+        &self,
+        device_key: String,
+        urn: String,
+        property: miot::Property,
+        value: Value,
+    ) -> Result<usize, ReadError> {
+        self.write_commands(device_key, urn, vec![(property, value)], true)
+            .await
+    }
+
+    async fn write_commands(
+        &self,
+        device_key: String,
+        urn: String,
+        commands: Vec<(miot::Property, Value)>,
+        lift: bool,
+    ) -> Result<usize, ReadError> {
         let Some((property, _)) = commands.first() else {
             return Ok(0);
         };
@@ -433,6 +477,9 @@ impl Devices {
                 if let Err(error) = driver.write(&inner.client, &token, &provider, value).await {
                     tracing::warn!(reason = ?error, "Xiaomi property write was not acknowledged");
                     return Ok(index);
+                }
+                if lift {
+                    record_lift(&inner, commands[index].0.clone(), value.clone()).await;
                 }
                 tracing::info!("Xiaomi property write acknowledged");
             }

@@ -14,6 +14,10 @@ HAP service UUID `0000008C-0000-1000-8000-0026BB765291`. Published for a compati
 
 Optional HAP characteristics for a future covering include `HoldPosition` (`6F`, Boolean, `pw`), `ObstructionDetected` (`24`, Boolean, `pr,ev`), current and target horizontal tilt (`6C` and `7B`), and current and target vertical tilt (`6E` and `7D`). Tilt values are integer degrees `−90..90`, step `1`. Current tilt is `pr,ev` and target tilt is `pr,pw,ev`. Validate movement status and watch the actual curtain direction when testing position. [Xiaomi curtain properties](../xiaomi/0000A00C-curtain.md)
 
+## Clothes airer mapping
+
+The [M1 Super](../xiaomi/0000A00D-airer.md) uses two endpoints, `100` for Up and `0` for Down. Write `true` to Hold Position to send Pause. Current and target position reflect the last acknowledged endpoint. The value `50` represents unknown position at startup or after Pause. The service has no travel feedback and publishes stopped as its motion placeholder.
+
 ## Optional HAP characteristics
 
 The catalog defines these optional characteristics. The publication description above identifies the current mapping.

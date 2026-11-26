@@ -26,7 +26,7 @@ mod control_routes;
 mod devices;
 mod inventory_routes;
 mod qr;
-pub(crate) use devices::{Devices, ReadError};
+pub(crate) use devices::{Devices, LiftAcknowledgement, ReadError};
 
 const BASE: &str = "/api/miot/auth";
 const COOKIE: &str = "hf_xiaomi_qr";
@@ -43,6 +43,7 @@ struct Inner {
     operation: Arc<Mutex<()>>,
     cloud: inventory::Cloud,
     controls: control_routes::Catalog,
+    lift_commands: tokio::sync::broadcast::Sender<LiftAcknowledgement>,
 }
 
 #[derive(Default)]
@@ -111,6 +112,7 @@ fn assemble(
     let inner = Arc::new(Inner {
         qr_api,
         controls: control_routes::Catalog::new(cloud.control_spec_endpoint()),
+        lift_commands: tokio::sync::broadcast::channel(32).0,
         cloud,
         authority,
         origin,

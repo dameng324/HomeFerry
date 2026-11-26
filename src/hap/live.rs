@@ -74,6 +74,10 @@ impl WriteTarget {
             && self.property.siid == other.property.siid
     }
 
+    pub(super) fn hold_position(&self) -> bool {
+        matches!(self.encoding, Encoding::AirerHold(_))
+    }
+
     pub(super) fn is_light(&self) -> bool {
         self.light
     }
@@ -122,7 +126,7 @@ impl Live {
         state.layout.iter().map(|(&aid, mapped)| {
             let mut services = vec![information(&mapped.name, &format!("{bridge_id}-{aid}"))];
             if let Some(group) = &mapped.controls {
-                let chars: Vec<_> = controls::characteristics(group, state.units(aid), |key| state.value(key)).iter().map(|c| c.json()).collect();
+                let chars: Vec<_> = controls::characteristics(group, state.units(aid), |key| state.group_value(group, key)).iter().map(|c| c.json()).collect();
                 services.push(json!({"iid":SERVICE_IID,"type":controls::service_type(group),"primary":true,"characteristics":chars}));
             }
             for (index, cap) in mapped.capabilities.iter().filter(|cap| cap.level.is_none()).enumerate() {
@@ -210,6 +214,20 @@ impl Live {
         graph: &Graph,
         source: u64,
     ) -> Result<(), ReadError> {
+        if matches!(
+            target.encoding,
+            Encoding::AirerTarget { .. } | Encoding::AirerHold(_)
+        ) {
+            let count = self
+                .devices
+                .write_lift(target.key, target.urn, target.property, payload)
+                .await?;
+            return if count == 1 {
+                Ok(())
+            } else {
+                Err(ReadError::Offline)
+            };
+        }
         let count = self
             .devices
             .write_properties(
@@ -379,8 +397,19 @@ impl Live {
         let mut next_read = Instant::now();
         let mut poll = tokio::time::interval(POLL);
         poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let mut acknowledgements = self.devices.lift_acknowledgements();
         loop {
-            poll.tick().await;
+            tokio::select! {
+                acknowledgement = acknowledgements.recv() => {
+                    if let Ok(acknowledgement) = acknowledgement
+                        && self.devices.link().await == Some(acknowledgement.link)
+                    {
+                        self.update(graph, [(acknowledgement.property, Some(acknowledgement.value))], 0);
+                    }
+                    continue;
+                }
+                _ = poll.tick() => (),
+            }
             if Instant::now() >= next_inventory {
                 next_inventory = Instant::now() + INVENTORY_PERIOD;
                 self.devices.inventory().await;
@@ -550,7 +579,7 @@ impl Live {
                         .values()
                         .any(|previous| previous.key == device.key && previous.urn == device.urn)
             })
-            .flat_map(properties)
+            .flat_map(|device| properties(device).chain(airer_motor(device)))
             .cloned()
             .collect();
         tracing::info!(
@@ -598,7 +627,7 @@ impl Live {
                 .layout
                 .values()
                 .filter_map(|device| device.controls.as_ref())
-                .any(|control| control.properties().contains(&&property));
+                .any(|control| control.tracks(&property));
             if basic.is_none() && !grouped {
                 continue;
             }
@@ -683,14 +712,26 @@ impl State {
             .map(|obs| &obs.value)
     }
 
+    fn group_value(&self, group: &miot::ControlGroup, key: &miot::Property) -> Option<&Value> {
+        if matches!(group, miot::ControlGroup::Airer { .. }) {
+            return self
+                .observations
+                .get(key)
+                .map(|observation| &observation.value);
+        }
+        self.value(key)
+    }
+
     fn group_values(&self) -> BTreeMap<(u64, u64), Value> {
         self.layout
             .iter()
             .filter_map(|(&aid, device)| device.controls.as_ref().map(|group| (aid, group)))
             .flat_map(|(aid, group)| {
-                controls::characteristics(group, self.units(aid), |key| self.value(key))
-                    .into_iter()
-                    .filter_map(move |item| Some(((aid, item.iid), item.value?)))
+                controls::characteristics(group, self.units(aid), |key| {
+                    self.group_value(group, key)
+                })
+                .into_iter()
+                .filter_map(move |item| Some(((aid, item.iid), item.value?)))
             })
             .collect()
     }
@@ -713,6 +754,13 @@ fn limit_capabilities(capabilities: &mut Vec<Capability>, group: &mut Option<mio
         && controls::target_range(*limits).is_none()
     {
         *group = None;
+    }
+}
+
+fn airer_motor(device: &Mapped) -> Option<&miot::Property> {
+    match device.controls.as_ref()? {
+        miot::ControlGroup::Airer { motor, .. } => Some(motor),
+        _ => None,
     }
 }
 
