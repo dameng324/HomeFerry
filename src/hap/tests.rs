@@ -451,13 +451,20 @@ async fn round_trip() -> Result<(), Box<dyn Error>> {
     server.shutdown().await?;
 
     let restored = temp.path().join("restored");
-    std::fs::create_dir(&restored)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&restored, std::fs::Permissions::from_mode(0o700))?;
-    }
-    std::fs::copy(directory.join("hap.redb"), restored.join("hap.redb"))?;
+    let backup = temp.path().join("backup");
+    drop(crate::private::database(&directory, "xiaomi-session.redb")?);
+    crate::backup::command(
+        &directory,
+        &["backup".into(), backup.clone().into_os_string()],
+    )?;
+    crate::backup::command(
+        &restored,
+        &[
+            "restore".into(),
+            backup.into_os_string(),
+            "--confirm".into(),
+        ],
+    )?;
     let directory = restored;
     let (server, address) = start(
         Settings {

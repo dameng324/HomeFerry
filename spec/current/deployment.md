@@ -58,4 +58,20 @@ Push a Git tag of the form `vX.Y.Z` that matches the version in `Cargo.toml`. Th
 
 ## Backups
 
-Shut the service down before backing up its private state directory or Compose volume. Keep only one active instance for a given bridge identity. Pairing keys, generated setup codes and Xiaomi account databases are sensitive. If needed, remove the bridge in Apple Home before deliberately replacing its state. Keep real account data out of fixtures.
+Stop the original service before creating a backup. `homeferry backup <directory>` copies the private Xiaomi database and the HomeKit database if present. The backup includes saved selections and Xiaomi session, bridge identity, accessory IDs, and controller pairings. It contains sensitive account and pairing data. Put the backup in a private location and transfer it privately. Keep the deployment settings and any separately configured secrets available on the replacement host.
+
+Use `homeferry inspect-backup <directory>` to verify the backup format, database readability, and file checksums. To restore, set `HOMEFERRY_STATE_DIR` to a new directory under a writable parent and run `homeferry restore <directory> --confirm`. HomeFerry creates the target and verifies the copied databases before reporting success. The original state directory stays available for rollback. Existing target directories are refused.
+
+For Docker Compose, stop the original service with `docker compose stop homeferry`. Use the service image's CLI in a one-off container with the old state volume and a private writable backup mount. The host folder must be writable by the container UID/GID. For example, from the existing project run:
+
+```sh
+docker compose run --rm --no-deps -v "$PWD/private-backups:/backups" homeferry backup /backups/bridge
+```
+
+On the replacement NAS, mount the private backup and a fresh writable state volume. Set `HOMEFERRY_STATE_DIR=/state/restored` for the restore and for later service starts. Run the command against the transferred backup:
+
+```sh
+docker compose run --rm --no-deps -v "$PWD/private-backups:/backups:ro" homeferry restore /backups/bridge --confirm
+```
+
+For an ordinary upgrade, keep the existing volume mounted and use the desired image tag. After upgrading or moving, start one instance with the restored identity, open Apple Home, and check an existing accessory and automation before retiring the old state. If Xiaomi asks for renewal, scan with the same account and region to reuse the saved bridge selection. [Account reauthorization](authentication.md#reauthorization)

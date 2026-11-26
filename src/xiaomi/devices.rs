@@ -408,13 +408,17 @@ impl Devices {
     }
 
     pub(crate) async fn link(&self) -> Option<[u8; 16]> {
-        self.0
-            .account
-            .lock()
-            .await
+        let account = self.0.account.lock().await;
+        account
             .credentials
             .as_ref()
             .map(|credentials| credentials.link)
+            .or_else(|| {
+                account
+                    .reauthorization
+                    .as_ref()
+                    .map(|previous| previous.link)
+            })
     }
 
     pub(crate) async fn inventory(&self) {
@@ -424,7 +428,7 @@ impl Devices {
     pub(crate) async fn chosen(&self) -> Option<Vec<(String, miot::Device)>> {
         let account = self.0.account.lock().await;
         let Some(snapshot) = account.inventory.snapshot() else {
-            return if account.credentials.is_none() {
+            return if account.credentials.is_none() && account.reauthorization.is_none() {
                 Some(Vec::new())
             } else {
                 None

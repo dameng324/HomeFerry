@@ -128,7 +128,10 @@ async fn cloud(
     stream().apply_keystream(&mut input);
     let input: Value = serde_json::from_slice(&input).unwrap();
     let result = match uri.path() {
-        HOMES if !cookie.contains("serviceToken=fixture-renewed") => {
+        HOMES
+            if !cookie.contains("serviceToken=fixture-renewed")
+                && fixture.renewals.load(Ordering::SeqCst) < 2 =>
+        {
             return Json(json!({"code":2})).into_response();
         }
         HOMES => {
@@ -432,10 +435,52 @@ async fn standalone_qr_confirms_only_in_the_initiating_browser_and_bridges_after
         post(app, "/api/miot/auth/refresh").await.status(),
         StatusCode::UNAUTHORIZED
     );
-    assert_status(app, "disconnected").await;
-    assert!(bridge.link().await.is_none());
+    let dormant = json!({"status":"disconnected","reauthorization_required":true});
+    assert_eq!(json_body(get(app, AUTH_STATUS).await).await, dormant);
+    assert_eq!(bridge.link().await, Some(link));
+    assert!(bridge.chosen().await.is_none());
     drop(management);
-    assert_status(&open().router, "disconnected").await;
+
+    let management = open();
+    let app = &management.router;
+    assert_eq!(json_body(get(app, AUTH_STATUS).await).await, dormant);
+    let start = browser(app, "POST", QR_START, "", r#"{"region":"de"}"#).await;
+    let cookie = start.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    assert_eq!(
+        browser(app, "POST", QR_POLL, cookie, "").await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(management.devices.link().await, Some(link));
+    let start = browser(app, "POST", QR_START, "", r#"{"region":"cn"}"#).await;
+    let cookie = start.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    assert_eq!(
+        json_body(browser(app, "POST", QR_POLL, cookie, "").await).await,
+        json!({"status":"authorized"})
+    );
+    assert_eq!(management.devices.link().await, Some(link));
+    assert_eq!(
+        post(app, INVENTORY_REFRESH).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        json_body(get(app, SELECTION).await).await["selected"],
+        json!(["fixture-outlet"])
+    );
+    assert_eq!(
+        post(app, "/api/miot/auth/unlink").await.status(),
+        StatusCode::SEE_OTHER
+    );
+    assert!(management.devices.link().await.is_none());
     server.abort();
 }
 

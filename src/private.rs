@@ -8,18 +8,7 @@ pub(crate) fn random<const N: usize>() -> io::Result<[u8; N]> {
 
 /// Each deployment needs a private directory owned by the service account.
 pub(crate) fn directory(directory: &Path) -> io::Result<()> {
-    let builder = {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            let mut builder = fs::DirBuilder::new();
-            builder.mode(0o700);
-            builder
-        }
-        #[cfg(windows)]
-        fs::DirBuilder::new()
-    };
-    match builder.create(directory) {
+    match create_directory(directory) {
         Ok(()) => (),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
         Err(error) => return Err(error),
@@ -33,9 +22,32 @@ pub(crate) fn directory(directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn database(directory_path: &Path, filename: &str) -> io::Result<redb::Database> {
-    directory(directory_path)?;
-    let path = directory_path.join(filename);
+pub(crate) fn create_directory(directory: &Path) -> io::Result<()> {
+    let builder = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = fs::DirBuilder::new();
+            builder.mode(0o700);
+            builder
+        }
+        #[cfg(windows)]
+        fs::DirBuilder::new()
+    };
+    builder.create(directory)
+}
+
+pub(crate) fn validate_file(path: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() || !private_permissions(&metadata) {
+        return Err(io::Error::other(
+            "expected a private regular file without symbolic links",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn create_file(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true).write(true).create_new(true);
     #[cfg(unix)]
@@ -43,6 +55,12 @@ pub(crate) fn database(directory_path: &Path, filename: &str) -> io::Result<redb
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
+    options.open(path)
+}
+
+pub(crate) fn database(directory_path: &Path, filename: &str) -> io::Result<redb::Database> {
+    directory(directory_path)?;
+    let path = directory_path.join(filename);
     let access_error = |error: io::Error| {
         io::Error::new(
             error.kind(),
@@ -51,17 +69,12 @@ pub(crate) fn database(directory_path: &Path, filename: &str) -> io::Result<redb
             ),
         )
     };
-    match options.open(&path) {
+    match create_file(&path) {
         Ok(file) => drop(file),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
         Err(error) => return Err(access_error(error)),
     }
-    let metadata = fs::symlink_metadata(&path).map_err(access_error)?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() || !private_permissions(&metadata) {
-        return Err(io::Error::other(format!(
-            "{filename} in HOMEFERRY_STATE_DIR must be a private regular file, without symbolic links."
-        )));
-    }
+    validate_file(&path).map_err(access_error)?;
     redb::Database::create(&path).map_err(|error| {
         let hint = match error {
             redb::DatabaseError::DatabaseAlreadyOpen => {

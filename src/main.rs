@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod backup;
 mod config;
 mod dashboard;
 mod diagnostics;
@@ -32,6 +33,13 @@ const VERSION: &str = match option_env!("HOMEFERRY_BUILD_VERSION") {
 async fn main() -> ExitCode {
     let directory =
         env::var_os("HOMEFERRY_STATE_DIR").map_or_else(|| PathBuf::from("data"), PathBuf::from);
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    if !args.is_empty() {
+        return match backup::command(&directory, &args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => report_failure(&error),
+        };
+    }
     let _logging = match diagnostics::init(&directory) {
         Ok(logging) => logging,
         Err(error) => return report_failure(&*error),

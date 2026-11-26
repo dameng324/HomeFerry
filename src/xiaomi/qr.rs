@@ -12,7 +12,10 @@ use serde_json::json;
 use tokio::{sync::watch, task::JoinHandle, time::Instant};
 use tracing::Instrument;
 
-use super::{COOKIE, Credentials, Inner, complete, equal, nonce, permit, save, set_cookie};
+use super::{
+    COOKIE, Credentials, Inner, Reauthorization, complete, equal, nonce, permit, save,
+    save_account, set_cookie,
+};
 use crate::{
     mi_account::{self, Challenge, Region},
     private,
@@ -168,7 +171,17 @@ async fn poll(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Result<Res
     let accepted = complete(operation, async move {
         match reply {
             Ok(Some(session)) => {
-                let link = private::random().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                let previous = inner.account.lock().await.reauthorization.clone();
+                let link = match previous {
+                    Some(previous) if previous.scope == Reauthorization::scope(&session) => {
+                        previous.link
+                    }
+                    Some(_) => {
+                        finish_poll(&inner, true).await;
+                        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+                    }
+                    None => private::random().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+                };
                 save(&inner, Some(credentials(session, link))).await?;
                 inner.account.lock().await.qr = None;
                 tracing::info!("Xiaomi QR-confirmed session saved");
@@ -222,6 +235,10 @@ pub(super) async fn renew(inner: &Inner) -> Result<(), StatusCode> {
             .ok_or(StatusCode::UNAUTHORIZED)?;
         (credentials.session.clone(), credentials.link)
     };
+    let previous = Reauthorization {
+        scope: Reauthorization::scope(&current),
+        link,
+    };
     match api.renew(&inner.client, current).await {
         Ok(session) => {
             save(inner, Some(credentials(session, link))).await?;
@@ -230,7 +247,7 @@ pub(super) async fn renew(inner: &Inner) -> Result<(), StatusCode> {
         }
         Err(error @ (mi_account::Error::Denied | mi_account::Error::VerificationRequired)) => {
             let status = failure("renew", error);
-            save(inner, None).await?;
+            save_account(inner, None, Some(previous)).await?;
             Err(if status == StatusCode::FORBIDDEN {
                 StatusCode::UNAUTHORIZED
             } else {

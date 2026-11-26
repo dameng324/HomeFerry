@@ -1,10 +1,10 @@
 # Bridge backup, restore and reauthorization
 
-**Status** Draft
+**Status** Implemented
 
 **Drafted** 2026-11-26
 
-**Approval** Pending review.
+**Approval** On 2026-11-26, the operator approved this scope. The initial workflow uses stopped-service CLI commands and restores into a fresh directory. The backup includes both state databases and requires private storage.
 
 ## Problem and scope
 
@@ -19,8 +19,7 @@ A HomeFerry state volume holds the bridge identity and accessory allocations tha
 
 ## Open decisions
 
-- Decide the backup entry point and format, including whether the first version needs a stopped service or an online snapshot.
-- Decide whether to include the Xiaomi session, how any exported secrets are protected, and which release versions can restore a backup.
+The first version provides stopped-service CLI commands. Format 1 holds the available state databases and a checksummed manifest. Restore accepts the format when its databases can be opened and writes only to a new state directory. Exported pairing and Xiaomi session material uses the same private filesystem boundary as the service state.
 
 ## Acceptance criteria
 
@@ -30,4 +29,4 @@ A HomeFerry state volume holds the bridge identity and accessory allocations tha
 
 ## Verification
 
-Pending implementation. Record fixture results and Apple Home observations separately.
+All 56 Rust tests, 14 frontend tests, strict Clippy and the frontend production build passed. The restore test exercised the backup and restore CLI paths with an independent controller reconnecting to the original bridge identity. The renewal fixture checked persisted expired authorization, region mismatch rejection and same-account selection recovery. Physical NAS migration and Apple Home automation acceptance remain pending. [Backup commands](../../current/deployment.md#backups) · [Reauthorization](../../current/authentication.md#reauthorization)

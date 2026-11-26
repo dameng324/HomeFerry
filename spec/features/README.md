@@ -7,7 +7,7 @@
 | P0 | [First bridge setup wizard](2026-11-26-first-bridge-setup/spec.md) | Implemented |
 | P0 | [Actionable bridge status and diagnostics](2026-11-26-actionable-bridge-diagnostics/spec.md) | Implemented |
 | P1 | [Device bridge eligibility and preview](2026-11-26-device-bridge-eligibility/spec.md) | Implemented |
-| P1 | [Bridge backup, restore and reauthorization](2026-11-26-bridge-recovery/spec.md) | Draft |
+| P1 | [Bridge backup, restore and reauthorization](2026-11-26-bridge-recovery/spec.md) | Implemented |
 | P2 | [NAS quick start and compatibility matrix](2026-11-26-nas-quick-start-compatibility/spec.md) | Draft |
 
 ## Feature history

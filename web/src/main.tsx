@@ -128,6 +128,7 @@ function App({ signOut }: { signOut?: () => void }) {
   const [page, setPage] = useState<Page>(getPage);
   const [management, setManagement] = useState<Management | null>(null);
   const [account, setAccount] = useState<AccountStatus | null>(null);
+  const [reauthorization, setReauthorization] = useState(false);
   const [inventory, setInventory] = useState<Inventory | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -155,6 +156,7 @@ function App({ signOut }: { signOut?: () => void }) {
       api.account(), api.inventory(), api.selection(),
     ]);
     setAccount(session?.status ?? null);
+    setReauthorization(Boolean(session?.reauthorization_required));
     setInventory(devices);
     setSelection(selected);
   }, []);
@@ -425,11 +427,12 @@ function App({ signOut }: { signOut?: () => void }) {
             <section className="panel"><div className="card-header"><span className="tile"><Icon name="user" /></span><div><h2>米家账号</h2><p>通过小米账号二维码连接</p></div><Badge tone={accountTone}>{accountLabel}</Badge></div>
               <div className="card-body">
                 <p>选择与米家 App 一致的地区。在手机上扫描小米提供的二维码并确认；HomeFerry 不接收小米密码或验证码。</p>
+                {reauthorization && <p>原账号需要重新授权。继续使用原地区和账号可保留已有桥接配件。</p>}
                 {account !== 'authorized' && qrControls}
               </div>
               <div className="card-actions">
               <button className="button secondary" disabled={Boolean(pending) || account !== 'authorized'} onClick={() => void act('account', api.refreshAccount, '米家授权已刷新。')}>刷新授权</button>
-              <button className="button danger" disabled={Boolean(pending) || !account || account === 'disconnected'} onClick={() => { if (window.confirm('解除本地米家连接并清除当前清单？')) void act('unlink', api.unlink, '已解除本地账号连接。'); }}>解除连接</button></div>
+              <button className="button danger" disabled={Boolean(pending) || (!reauthorization && (!account || account === 'disconnected'))} onClick={() => { if (window.confirm('解除原米家连接及当前清单？原账号发布的配件将从桥接移除。')) void act('unlink', api.unlink, '已解除本地账号连接。'); }}>解除连接</button></div>
             </section>
             <section className="panel"><div className="card-header"><span className="tile"><Icon name="home" /></span><div><h2>Apple 家庭桥接</h2><p>原生 HomeKit IP 服务</p></div><Badge tone={management?.hap?.paired ? 'positive' : 'neutral'}>{management?.hap ? management.hap.paired ? '已配对' : '未配对' : '未启动'}</Badge></div>
               <div className="card-body">{management?.hap ? <dl><dt>运行模式</dt><dd>{management.hap.mode === 'live' ? '米家设备桥接' : '合成设备测试'}</dd><dt>监听地址</dt><dd><code>{management.hap.address}</code></dd><dt>mDNS 广播</dt><dd>{management.hap.advertise ? '已启用' : '已关闭'}</dd><dt>发布设备 / 配置版本</dt><dd>{management.hap.accessories} / {management.hap.revision}</dd><dt>控制器最近读取版本</dt><dd>{management.hap.last_read_revision ?? '本次启动后未读取'}</dd></dl> : <p>当前没有启动 HAP。设置服务端的 <code>HOMEFERRY_HAP_ADDRESS</code> 来启用桥接。</p>}</div>

@@ -49,8 +49,26 @@ struct Inner {
 #[derive(Default)]
 struct Account {
     credentials: Option<Credentials>,
+    reauthorization: Option<Reauthorization>,
     qr: Option<qr::Pending>,
     inventory: inventory_routes::Cache,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Reauthorization {
+    scope: [u8; 32],
+    link: [u8; 16],
+}
+
+impl Reauthorization {
+    fn scope(session: &mi_account::Session) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(session.region.code());
+        hash.update(b"\0");
+        hash.update(session.user_id.as_bytes());
+        hash.finalize().into()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -98,13 +116,20 @@ fn assemble(
 ) -> io::Result<Management> {
     let store = Arc::new(private::database(directory, "xiaomi-session.redb")?);
     let tx = store.begin_read().map_err(storage_error)?;
-    let credentials = match tx.open_table(TABLE) {
-        Ok(table) => table
-            .get("account")
-            .map_err(storage_error)?
-            .map(|bytes| serde_json::from_slice(bytes.value()).map_err(storage_error))
-            .transpose()?,
-        Err(redb::TableError::TableDoesNotExist(_)) => None,
+    let (credentials, reauthorization) = match tx.open_table(TABLE) {
+        Ok(table) => (
+            table
+                .get("account")
+                .map_err(storage_error)?
+                .map(|bytes| serde_json::from_slice(bytes.value()).map_err(storage_error))
+                .transpose()?,
+            table
+                .get("reauthorization")
+                .map_err(storage_error)?
+                .map(|bytes| serde_json::from_slice(bytes.value()).map_err(storage_error))
+                .transpose()?,
+        ),
+        Err(redb::TableError::TableDoesNotExist(_)) => (None, None),
         Err(error) => return Err(storage_error(error)),
     };
     drop(tx);
@@ -124,6 +149,7 @@ fn assemble(
             .map_err(|_| io::Error::other("cannot initialize Xiaomi HTTP client"))?,
         account: Mutex::new(Account {
             credentials,
+            reauthorization,
             ..Default::default()
         }),
         operation: Arc::new(Mutex::new(())),
@@ -188,7 +214,11 @@ async fn status(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> Json<ser
     } else {
         "disconnected"
     };
-    Json(serde_json::json!({"status": status}))
+    if account.reauthorization.is_some() {
+        Json(serde_json::json!({"status": status, "reauthorization_required": true}))
+    } else {
+        Json(serde_json::json!({"status": status}))
+    }
 }
 
 async fn refresh(State(inner): State<Arc<Inner>>) -> Result<StatusCode, StatusCode> {
@@ -272,9 +302,17 @@ fn set_cookie(response: &mut Response, value: &str, ttl: u64) -> Result<(), Stat
 }
 
 async fn save(inner: &Inner, credentials: Option<Credentials>) -> Result<(), StatusCode> {
+    save_account(inner, credentials, None).await
+}
+
+async fn save_account(
+    inner: &Inner,
+    credentials: Option<Credentials>,
+    reauthorization: Option<Reauthorization>,
+) -> Result<(), StatusCode> {
     let internal = StatusCode::INTERNAL_SERVER_ERROR;
     let store = Arc::clone(&inner.store);
-    let credentials = tokio::task::spawn_blocking(move || {
+    let (credentials, reauthorization) = tokio::task::spawn_blocking(move || {
         let tx = store.begin_write().map_err(|_| internal)?;
         {
             let mut table = tx.open_table(TABLE).map_err(|_| internal)?;
@@ -291,9 +329,17 @@ async fn save(inner: &Inner, credentials: Option<Credentials>) -> Result<(), Sta
                     table.remove("account").map_err(|_| internal)?;
                 }
             }
+            if let Some(record) = &reauthorization {
+                let bytes = serde_json::to_vec(record).map_err(|_| internal)?;
+                table
+                    .insert("reauthorization", bytes.as_slice())
+                    .map_err(|_| internal)?;
+            } else {
+                table.remove("reauthorization").map_err(|_| internal)?;
+            }
         }
         tx.commit().map_err(|_| internal)?;
-        Ok::<_, StatusCode>(credentials)
+        Ok::<_, StatusCode>((credentials, reauthorization))
     })
     .await
     .map_err(|_| internal)??;
@@ -302,6 +348,7 @@ async fn save(inner: &Inner, credentials: Option<Credentials>) -> Result<(), Sta
         account.inventory = Default::default();
     }
     account.credentials = credentials;
+    account.reauthorization = reauthorization;
     Ok(())
 }
 

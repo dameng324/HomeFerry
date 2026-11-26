@@ -177,7 +177,7 @@ export const api = {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
   }),
   homeKitSetupQr: (signal: AbortSignal) => request('/api/management/hap/setup-qr', { method: 'POST', signal }).then(r => r.blob()),
-  account: (): Promise<{ status: AccountStatus }> => request('/api/miot/auth/status').then(r => r.json()),
+  account: (): Promise<{ status: AccountStatus; reauthorization_required?: boolean }> => request('/api/miot/auth/status').then(r => r.json()),
   inventory: (): Promise<Inventory> => request('/api/miot/inventory').then(r => r.json()),
   selection: (): Promise<Selection> => request('/api/miot/inventory/selection').then(r => r.json()),
   devicePower: (ids: string[], signal?: AbortSignal, includeRoomState = false): Promise<DevicePower[]> =>
@@ -206,6 +206,7 @@ export function explainXiaomiQr(error: unknown): string {
     if (error.status === 403) return '扫码授权需要确认访问权限。请检查小米 App 是否要求完成账号安全验证。';
     if (error.status === 429) return '小米暂时限制了扫码请求，请稍后再生成二维码。';
     if (error.status === 410) return '此二维码已过期或当前浏览器无法使用，请重新获取二维码。';
+    if (error.status === 422) return '扫码账号或地区与原连接不同。请重新授权原账号，或在连接设置里确认解除原连接后更换账号。';
   }
   return explain(error);
 }
