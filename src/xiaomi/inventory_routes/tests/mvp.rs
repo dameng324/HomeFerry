@@ -90,7 +90,7 @@ async fn spec(
         let mut services = vec![
             json!({"iid":2,"type":"urn:miot-spec-v2:service:air-conditioner:0","properties":[
                 {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]},
-                {"iid":2,"type":"urn:miot-spec-v2:property:mode:0","format":"uint8","access":["read","write"],"value-list":[{"value":5,"description":"Heat"},{"value":9,"description":"Cool"},{"value":2,"description":"Dry"},{"value":3,"description":"Fan"}]},
+                {"iid":2,"type":"urn:miot-spec-v2:property:mode:0","format":"uint8","access":["read","write"],"value-list":[{"value":5,"description":"Heat"},{"value":9,"description":"Cool"},{"value":2,"description":"Dry"},{"value":3,"description":"Fan"},{"value":8,"description":"Off"}]},
                 {"iid":4,"type":"urn:miot-spec-v2:property:target-temperature:0","format":"float","unit":"celsius","access":["read","write"],"value-range":[16,31,0.5]}
             ]}),
         ];
@@ -1004,6 +1004,7 @@ async fn dashboard_controls_thermostat_native_modes_and_optional_fan() {
         assert_eq!(result.status(), StatusCode::UNPROCESSABLE_ENTITY);
         for (siid, field, value) in [
             (2, "mode", json!(0)),
+            (2, "mode", json!(8)),
             (2, "target_temperature", json!(23.7)),
             (2, "target_temperature", json!(31.5)),
             (2, "fan", json!(3)),

@@ -143,13 +143,20 @@ pub(crate) async fn control_channels(
                 writable: has_access(property, "write"),
             })
         };
+        let control_mode = find("mode").and_then(mode).and_then(|mut mode| {
+            if kind == ControlKind::AirConditioner {
+                mode.choices
+                    .retain(|choice| !choice.name.eq_ignore_ascii_case("off"));
+            }
+            (!mode.choices.is_empty()).then_some(mode)
+        });
         channels.push(ControlChannel {
             siid: service.iid,
             power: on.iid,
             label: find("name")
                 .filter(|prop| prop.format == "string")
                 .map(|prop| prop.iid),
-            mode: find("mode").and_then(mode),
+            mode: control_mode,
             brightness: light_level("brightness", Role::Brightness),
             color_temperature: light_level("color-temperature", Role::ColorTemperature),
             climate: (kind == ControlKind::AirConditioner)

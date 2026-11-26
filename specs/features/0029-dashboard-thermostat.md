@@ -16,6 +16,10 @@ Read power, mode, setpoint and any available ambient observations through the ex
 - Air conditioner cards open a thermostat dialog with actual temperature, setpoint, supported operating modes and optional fan or swing controls.
 - The signed-session fixture verifies model-specific addressing, power-before-mode sequencing, partial failure, invalid values and readback.
 
+## Live acceptance follow-up
+
+The C17 revision 2 exposes an `Off` mode as well as Boolean power. The dashboard's single Off action uses Boolean power. Exclude the native `Off` code from mode choices and reject it before a mode command can attempt to power on the unit.
+
 ## Verification
 
 All 41 Rust tests and both frontend tests passed on native Windows. Formatting, strict Clippy, the frontend production build and the locked Windows release build passed. Hardware actuation remains a household acceptance check.
