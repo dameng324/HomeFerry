@@ -487,7 +487,7 @@ async fn launch(
     let config = serde_json::from_str(settings).unwrap();
     let (handle, addr) = crate::hap::start(
         config,
-        zeroize::Zeroizing::new(PIN.into()),
+        Some(zeroize::Zeroizing::new(PIN.into())),
         path,
         Some(devices),
     )

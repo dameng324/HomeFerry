@@ -10,7 +10,7 @@ mod miot;
 mod private;
 mod xiaomi;
 
-use std::{env, error::Error, future::Future, io, net::Ipv4Addr, path::PathBuf};
+use std::{env, error::Error, ffi::OsStr, future::Future, io, net::Ipv4Addr, path::PathBuf};
 
 use tokio::{net::TcpListener, signal};
 
@@ -49,8 +49,14 @@ async fn run(directory: &std::path::Path) -> Result<(), Box<dyn Error + Send + S
     let mut router = http::router();
     let xiaomi = xiaomi::management(port, directory)?;
     router = router.merge(xiaomi.router.clone());
-    let hap = if let Some(settings) = read_settings("HOMEFERRY_HAP_CONFIG")? {
-        let code = setup_code()?;
+    let hap_address = env::var_os("HOMEFERRY_HAP_ADDRESS");
+    let hap_config = env::var_os("HOMEFERRY_HAP_CONFIG");
+    let hap = if let Some(settings) = hap_settings(hap_address.as_deref(), hap_config.as_deref())? {
+        let code = setup_code(
+            env::var_os("HOMEFERRY_HAP_SETUP_CODE_FILE").as_deref(),
+            env::var("HOMEFERRY_HAP_SETUP_CODE"),
+            hap_address.is_some(),
+        )?;
         let (handle, address) =
             hap::start(settings, code, directory, Some(xiaomi.devices.clone())).await?;
         tracing::info!(port = address.port(), "HAP listener started");
@@ -81,13 +87,39 @@ async fn run(directory: &std::path::Path) -> Result<(), Box<dyn Error + Send + S
     Ok(())
 }
 
-fn setup_code() -> io::Result<zeroize::Zeroizing<String>> {
+fn hap_settings(
+    address: Option<&OsStr>,
+    path: Option<&OsStr>,
+) -> io::Result<Option<hap::Settings>> {
+    match (address, path) {
+        (Some(_), Some(_)) => Err(io::Error::other(
+            "set only one of HOMEFERRY_HAP_ADDRESS or HOMEFERRY_HAP_CONFIG",
+        )),
+        (Some(address), None) => {
+            let address = address
+                .to_str()
+                .and_then(|value| value.parse::<Ipv4Addr>().ok())
+                .filter(|address| address.is_private() || address.is_link_local())
+                .ok_or_else(|| {
+                    io::Error::other(
+                        "HOMEFERRY_HAP_ADDRESS must be a private or link-local IPv4 address",
+                    )
+                })?;
+            Ok(Some(hap::Settings::lan(address)))
+        }
+        (None, Some(path)) => read_hap_settings(path).map(Some),
+        (None, None) => Ok(None),
+    }
+}
+
+fn setup_code(
+    file: Option<&OsStr>,
+    code: Result<String, env::VarError>,
+    allow_generated: bool,
+) -> io::Result<Option<zeroize::Zeroizing<String>>> {
     use std::io::Read;
-    let message = "set exactly one of HOMEFERRY_HAP_SETUP_CODE or HOMEFERRY_HAP_SETUP_CODE_FILE when enabling HAP";
-    match (
-        env::var_os("HOMEFERRY_HAP_SETUP_CODE_FILE"),
-        env::var("HOMEFERRY_HAP_SETUP_CODE"),
-    ) {
+    let message = "provide a valid code via HOMEFERRY_HAP_SETUP_CODE or HOMEFERRY_HAP_SETUP_CODE_FILE, or omit both for a generated code with HOMEFERRY_HAP_ADDRESS";
+    match (file, code) {
         (Some(path), Err(env::VarError::NotPresent)) => {
             let mut code = zeroize::Zeroizing::new(String::new());
             std::fs::File::open(path)
@@ -98,19 +130,17 @@ fn setup_code() -> io::Result<zeroize::Zeroizing<String>> {
             }
             let end = code.trim_end_matches(['\r', '\n']).len();
             code.truncate(end);
-            Ok(code)
+            Ok(Some(code))
         }
-        (None, Ok(code)) => Ok(zeroize::Zeroizing::new(code)),
+        (None, Ok(code)) => Ok(Some(zeroize::Zeroizing::new(code))),
+        (None, Err(env::VarError::NotPresent)) if allow_generated => Ok(None),
         _ => Err(io::Error::other(message)),
     }
 }
 
-fn read_settings<T: serde::de::DeserializeOwned>(variable: &str) -> io::Result<Option<T>> {
+fn read_hap_settings(path: &OsStr) -> io::Result<hap::Settings> {
     use std::io::Read;
-    let Some(path) = env::var_os(variable) else {
-        return Ok(None);
-    };
-    let invalid = || io::Error::other(format!("cannot read valid JSON settings from {variable}"));
+    let invalid = || io::Error::other("cannot read valid JSON settings from HOMEFERRY_HAP_CONFIG");
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .map_err(|_| invalid())?
@@ -120,9 +150,7 @@ fn read_settings<T: serde::de::DeserializeOwned>(variable: &str) -> io::Result<O
     if bytes.len() > 16 * 1024 {
         return Err(invalid());
     }
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|_| invalid())
+    serde_json::from_slice(&bytes).map_err(|_| invalid())
 }
 
 fn parse_port(value: Option<&str>) -> io::Result<u16> {
@@ -165,6 +193,48 @@ fn shutdown_signal() -> io::Result<impl Future<Output = ()>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hap_settings_accept_one_source_and_reject_unsafe_addresses() {
+        assert!(hap_settings(None, None).unwrap().is_none());
+        let address = OsStr::new("192.168.1.50");
+        assert!(hap_settings(Some(address), None).unwrap().is_some());
+        for invalid in ["", "127.0.0.1", "0.0.0.0", "8.8.8.8", "::1", "invalid"] {
+            assert!(hap_settings(Some(OsStr::new(invalid)), None).is_err());
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("hap.json");
+        std::fs::write(&path, "{}").unwrap();
+        assert!(
+            hap_settings(None, Some(path.as_os_str()))
+                .unwrap()
+                .is_some()
+        );
+        assert!(hap_settings(Some(address), Some(path.as_os_str())).is_err());
+    }
+
+    #[test]
+    fn generated_setup_code_is_opt_in_and_explicit_sources_are_exclusive() {
+        assert!(
+            setup_code(None, Err(env::VarError::NotPresent), true)
+                .unwrap()
+                .is_none()
+        );
+        assert!(setup_code(None, Err(env::VarError::NotPresent), false).is_err());
+        assert!(setup_code(None, Err(env::VarError::NotUnicode("invalid".into())), true).is_err());
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("hap-code");
+        std::fs::write(&path, "24681357\r\n").unwrap();
+        let code = setup_code(
+            Some(path.as_os_str()),
+            Err(env::VarError::NotPresent),
+            false,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(code.as_str() == "24681357");
+        assert!(setup_code(Some(path.as_os_str()), Ok("24681357".into()), true).is_err());
+    }
 
     #[test]
     fn accepts_default_and_valid_management_ports() {

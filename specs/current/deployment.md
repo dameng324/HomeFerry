@@ -4,27 +4,15 @@ Native Windows is the development and validation platform. Build with `npm ci --
 
 ## Linux Docker Compose
 
-The supplied Compose file uses host networking to advertise the Linux host's interface and serve HAP. It does not publish a management port. The management listener is available only at `127.0.0.1` on the host. Run the browser on that host, or arrange a trusted SSH loopback port forward using the same loopback port. Do not publish or reverse-proxy management to the LAN or Internet.
+On Linux AMD64, download [compose.yml](../../compose.yml), set `HOMEFERRY_HAP_ADDRESS` to the host's private LAN IPv4 address, and follow the [prebuilt image quick start](../../README.md#linux-with-docker-compose). The image runs as UID/GID `10001:10001` and Docker initializes a private named volume at `/state`. Use the same Compose project and keep its volume when updating or moving the deployment. To pin a release, change `image` in `compose.yml` to a versioned tag such as `ghcr.io/dameng324/homeferry:v0.1.2`.
 
-```sh
-install -d -m 700 data/config data/state
-export HOMEFERRY_UID=$(id -u) HOMEFERRY_GID=$(id -g)
-# Populate data/config/hap.json using the HAP settings guide.
-# Create data/config/hap-code with a private setup code.
-chmod 600 data/config/hap.json data/config/hap-code
-docker compose up --build -d
-curl http://127.0.0.1:8080/healthz
-```
+Host networking allows HomeKit discovery on the selected interface. Permit inbound mDNS (UDP `5353`) and HAP (TCP `51826`) on that interface. Management listens on `127.0.0.1:8080` on the host. Open the dashboard there or use `ssh -N -L 8080:127.0.0.1:8080 user@linux-host` and open `http://127.0.0.1:8080/` on your computer. Keep management off the LAN and Internet. The health check verifies the loopback HTTP response. Apple Home hardware discovery requires a Linux host on the same trusted LAN for acceptance testing.
 
-Use an unprivileged host account. Compose mounts configuration read-only and the state directory writable. The PIN is read from a mounted file, not built into the image. The HAP address in `hap.json` must be the trusted private IPv4 address assigned to the Linux host. Permit inbound mDNS (UDP 5353) and HAP TCP on that interface only. The health check verifies the process's local HTTP response. It does not verify cloud or HAP readiness. The container passed health and synthetic HAP discovery/pairing with a software controller sharing the local engine's host network. Docker Desktop, VLAN routing and cross-host multicast have not been validated with Apple Home hardware. On Windows, use the native executable for the first LAN test.
+To build from a checkout, run `docker build -t homeferry:local .`, set `image: homeferry:local` in `compose.yml`, and use `docker compose up -d --wait`.
 
-To use a published `linux/amd64` image, sign in to GHCR with a GitHub account that has package access. For a private package, use a classic personal access token with `read:packages` as the Docker login password. Set `HOMEFERRY_IMAGE` to the versioned tag and run these commands.
+### Upgrade an existing bind mount
 
-```sh
-export HOMEFERRY_IMAGE=ghcr.io/dameng324/homeferry:v0.1.1
-docker compose pull homeferry
-docker compose up --no-build -d
-```
+Stop the old deployment with `docker compose down` from its project directory and back up `data/state`. In the new `compose.yml`, replace `homeferry-state:/state` with `./data/state:/state`, remove the top-level `volumes` section, and add `user: "1000:1000"` under the `homeferry` service, using the numeric UID and GID that own `data/state`. Set `HOMEFERRY_HAP_ADDRESS` to the LAN address before starting the new file from the same directory. The Xiaomi session, HomeKit identity and existing pairings stay in that bind mount. The dashboard offers a generated setup code when the bridge is unpaired. If your old deployment uses non-default HAP settings, keep its existing configuration and update the image tag instead. [Advanced HAP settings](homekit-bridge.md#advanced-settings)
 
 ## Container releases
 
@@ -32,4 +20,4 @@ Push a Git tag of the form `vX.Y.Z` that matches the version in `Cargo.toml`. Th
 
 ## Backups
 
-Shut the service down before backing up the private state directory. Keep only one active instance for a given bridge identity. Pairing keys, Xiaomi account databases, configuration and test PIN are sensitive. If needed, remove the bridge in Apple Home before deliberately replacing its state. Avoid copying real account data into fixtures.
+Shut the service down before backing up its private state directory or Compose volume. Keep only one active instance for a given bridge identity. Pairing keys, generated setup codes and Xiaomi account databases are sensitive. If needed, remove the bridge in Apple Home before deliberately replacing its state. Keep real account data out of fixtures.

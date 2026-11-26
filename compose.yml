@@ -1,0 +1,17 @@
+services:
+  homeferry:
+    image: ghcr.io/dameng324/homeferry:latest
+    network_mode: host
+    environment:
+      # Replace with the Linux host's private LAN IPv4 address.
+      HOMEFERRY_HAP_ADDRESS: "192.168.1.50"
+    volumes:
+      - homeferry-state:/state
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    stop_grace_period: 50s
+
+volumes:
+  homeferry-state:

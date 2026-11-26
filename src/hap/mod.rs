@@ -63,6 +63,17 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    pub(crate) fn lan(address: Ipv4Addr) -> Self {
+        Self {
+            address,
+            advertise: true,
+            live: true,
+            ..Default::default()
+        }
+    }
+}
+
 struct Bridge {
     graph: Graph,
     store: Arc<Store>,
@@ -184,7 +195,7 @@ impl Drop for Handle {
 
 pub(crate) async fn start(
     settings: Settings,
-    setup_code: Zeroizing<String>,
+    setup_code: Option<Zeroizing<String>>,
     directory: &Path,
     devices: Option<Devices>,
 ) -> io::Result<(Handle, SocketAddrV4)> {
@@ -203,10 +214,16 @@ pub(crate) async fn start(
             "invalid HAP settings; use a specific loopback or private LAN IPv4 address",
         ));
     }
-    let code = canonical_code(setup_code).ok_or_else(|| {
-        io::Error::other("HOMEFERRY_HAP_SETUP_CODE must contain a valid HomeKit setup code")
-    })?;
-    let listener = TcpListener::bind((settings.address, settings.port)).await?;
+    let code = setup_code
+        .map(|code| {
+            canonical_code(code).ok_or_else(|| io::Error::other("invalid HomeKit setup code"))
+        })
+        .transpose()?;
+    let listener = TcpListener::bind((settings.address, settings.port))
+        .await
+        .map_err(|error| {
+            io::Error::new(error.kind(), format!("cannot bind HAP listener: {error}"))
+        })?;
     let std::net::SocketAddr::V4(address) = listener.local_addr()? else {
         return Err(io::Error::other("expected IPv4 HAP address"));
     };
@@ -241,6 +258,10 @@ pub(crate) async fn start(
         firmware: env!("CARGO_PKG_VERSION").into(),
     };
     let store = Arc::new(Store::open(directory, topology.clone())?);
+    let code = match code {
+        Some(code) => code,
+        None => store.generated_setup_code()?,
+    };
     let live = if let Some(devices) = remote {
         Some(live::Live::new(devices, &store).await)
     } else {

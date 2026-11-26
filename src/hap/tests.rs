@@ -29,7 +29,7 @@ async fn launch(directory: &Path, name: &str, second: bool) -> io::Result<(Handl
             second_switch: second,
             ..Default::default()
         },
-        Zeroizing::new(SETUP_CODE.into()),
+        Some(Zeroizing::new(SETUP_CODE.into())),
         directory,
         None,
     )
@@ -458,9 +458,22 @@ async fn round_trip() -> Result<(), Box<dyn Error>> {
     }
     std::fs::copy(directory.join("hap.redb"), restored.join("hap.redb"))?;
     let directory = restored;
-    let (server, address) = launch(&directory, "Renamed switch", true).await?;
+    let (server, address) = start(
+        Settings {
+            port: 0,
+            switch_name: "Renamed switch".into(),
+            second_switch: true,
+            ..Default::default()
+        },
+        None,
+        &directory,
+        None,
+    )
+    .await?;
     let stored = StoredAccessory {
-        transport: StoredTransport::Ip { addr: address },
+        transport: StoredTransport::Ip {
+            addr: address.into(),
+        },
         ..stored
     };
     let mut session = hap_pairing::connect(&stored, &controller).await?;
@@ -521,6 +534,8 @@ fn topology_revision_is_durable_and_addresses_do_not_define_identity() -> io::Re
     let store = Store::open(&directory, topology.clone())?;
     let id = store.id.clone();
     let key = store.signing.verifying_key();
+    let code = store.generated_setup_code()?;
+    assert!(canonical_code(code.clone()).is_some());
     assert_eq!(store.revision(), 1);
     drop(store);
     let changed = Topology {
@@ -530,6 +545,7 @@ fn topology_revision_is_durable_and_addresses_do_not_define_identity() -> io::Re
     };
     let store = Store::open(&directory, changed.clone())?;
     assert_eq!(store.revision(), 2);
+    assert!(store.generated_setup_code()?.as_str() == code.as_str());
     assert_eq!(store.id, id);
     assert_eq!(store.signing.verifying_key(), key);
     drop(store);

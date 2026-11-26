@@ -132,6 +132,35 @@ impl Store {
         })
     }
 
+    pub(super) fn generated_setup_code(&self) -> io::Result<Zeroizing<String>> {
+        const KEY: &str = "generated_setup_code";
+        let tx = self.db.begin_write().map_err(storage_error)?;
+        let code = {
+            let mut table = tx.open_table(TABLE).map_err(storage_error)?;
+            let saved = table
+                .get(KEY)
+                .map_err(storage_error)?
+                .map(|value| {
+                    let raw = value.value();
+                    if raw.len() != 10 {
+                        return Err(storage_error(()));
+                    }
+                    let raw = std::str::from_utf8(raw).map_err(storage_error)?;
+                    super::canonical_code(Zeroizing::new(raw.to_owned()))
+                        .ok_or_else(|| storage_error(()))
+                })
+                .transpose()?;
+            if let Some(code) = saved {
+                return Ok(code);
+            }
+            let code = new_setup_code()?;
+            table.insert(KEY, code.as_bytes()).map_err(storage_error)?;
+            code
+        };
+        tx.commit().map_err(storage_error)?;
+        Ok(code)
+    }
+
     pub(super) fn revision(&self) -> u16 {
         self.state.read().expect("HAP state lock").revision
     }
@@ -293,6 +322,20 @@ impl Store {
         })
         .await
         .map_err(|_| StoreError::Storage)?
+    }
+}
+
+fn new_setup_code() -> io::Result<Zeroizing<String>> {
+    const VALUES: u32 = 100_000_000;
+    loop {
+        let number = u32::from_le_bytes(private::random()?);
+        // Reject the incomplete range so all allowed PINs are equally likely.
+        if number < (u32::MAX / VALUES) * VALUES
+            && let Some(code) =
+                super::canonical_code(Zeroizing::new(format!("{:08}", number % VALUES)))
+        {
+            return Ok(code);
+        }
     }
 }
 

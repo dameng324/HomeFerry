@@ -40,13 +40,15 @@ Open `http://127.0.0.1:8080/`, choose **Connections**, and scan the Xiaomi QR co
 
 ### Linux with Docker Compose
 
-The Compose file uses host networking for HomeKit discovery and binds the management service to loopback. Set up `data/config/hap.json`, `data/config/hap-code` and `data/state` before starting it. The release image is `ghcr.io/dameng324/homeferry`. Follow the deployment guide to pull a versioned image. To build directly from this checkout, run the commands below. [Docker deployment](specs/current/deployment.md)
+Download [`compose.yml`](compose.yml) to a Linux AMD64 host. Set `HOMEFERRY_HAP_ADDRESS` in that file to the host's private LAN IPv4 address. Docker creates a persistent volume for HomeFerry's private state. HomeFerry generates a pairing code and keeps it across updates.
+
+The GHCR image requires package access. If Docker is not signed in, run `docker login ghcr.io` with your GitHub username and a classic personal access token with `read:packages` as the password.
 
 ```sh
-export HOMEFERRY_UID=$(id -u) HOMEFERRY_GID=$(id -g)
-docker compose up --build -d
-curl -fsS http://127.0.0.1:8080/healthz
+docker compose up -d --pull always --wait
 ```
+
+Open `http://127.0.0.1:8080/` on the Linux host. Scan the Xiaomi sign-in QR code under **Connections**, select accessories under **Devices**, then use **Connections → Apple Home Bridge → Show pairing QR code** to add the bridge in Apple Home. Run the same Compose command to update. Keep the volume across updates. See [Docker deployment](specs/current/deployment.md) for remote dashboard access and upgrades from a bind mount.
 
 ## Device support
 

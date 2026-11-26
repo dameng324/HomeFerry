@@ -44,22 +44,37 @@ jobs:
             --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
             --label 'org.opencontainers.image.licenses=MIT' \
             --tag "homeferry-release:$GITHUB_REF_NAME" .
-      - name: Smoke-test health and embedded dashboard
+      - name: Smoke-test Compose deployment
         run: |
-          container=$(docker run --detach --network none --read-only --cap-drop ALL \
-            --tmpfs /state:mode=0700,uid=10001,gid=10001 "homeferry-release:$GITHUB_REF_NAME")
-          trap 'docker rm -f "$container" >/dev/null' EXIT
-          for attempt in {1..20}; do
-            if docker exec "$container" curl -fsS --max-time 2 http://127.0.0.1:8080/healthz; then
-              break
-            fi
-            sleep 1
-          done
-          docker exec "$container" curl -fsS --max-time 2 http://127.0.0.1:8080/healthz |
-            jq -e '.status == "ok"'
+          set -o pipefail
+          override=$(mktemp)
+          address=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+          printf 'services:\n  homeferry:\n    image: homeferry-release:%s\n    environment:\n      HOMEFERRY_HAP_ADDRESS: "%s"\n' "$GITHUB_REF_NAME" "$address" > "$override"
+          compose() { docker compose -p homeferry-release -f compose.yml -f "$override" "$@"; }
+          cleanup() { compose down -v; rm -f "$override"; }
+          trap cleanup EXIT
+          compose up -d --wait --wait-timeout 60
+          test "$(compose exec -T homeferry id -u)" = 10001
+          test "$(compose exec -T homeferry stat -c %a /state)" = 700
+          request() { compose exec -T homeferry curl --noproxy '*' -fsS --max-time 2 "$@"; }
+          base=http://127.0.0.1:8080
+          request "$base/healthz" | jq -e '.status == "ok"'
+          request "$base/api/management/status" |
+            jq -e --arg address "$address:51826" '.hap | .mode == "live" and .advertise and .address == $address and (.paired | not)'
           for asset in / /ui-assets/app.js /ui-assets/app.css; do
-            docker exec "$container" curl -fsS --max-time 2 --output /dev/null "http://127.0.0.1:8080$asset"
+            request --output /dev/null "$base$asset"
           done
+          if request --output /dev/null "http://$address:8080/healthz" 2>/dev/null; then
+            echo 'Management should only listen on loopback.' >&2
+            exit 1
+          fi
+          qr_digest() {
+            request -X POST -H "Origin: $base" "$base/api/management/hap/setup-qr" | sha256sum
+          }
+          original=$(qr_digest)
+          compose up -d --force-recreate --wait --wait-timeout 60
+          recreated=$(qr_digest)
+          test "$original" = "$recreated"
       - name: Sign in to GitHub Container Registry
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -78,7 +93,7 @@ jobs:
           version_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:$GITHUB_REF_NAME")
           latest_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:latest")
           test "$version_digest" = "$latest_digest"
-          printf 'Verified `%s:%s` and `%s:latest` at `%s`.\n' "$image" "$GITHUB_REF_NAME" "$image" "$version_digest" >> "$GITHUB_STEP_SUMMARY"
+          printf "Verified \`%s:%s\` and \`%s:latest\` at \`%s\`.\n" "$image" "$GITHUB_REF_NAME" "$image" "$version_digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Sign out of GitHub Container Registry
         if: always()
         run: docker logout ghcr.io

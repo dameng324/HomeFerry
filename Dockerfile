@@ -16,7 +16,8 @@ RUN cargo build --locked --release
 FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0700 -o 10001 -g 10001 /state
 COPY --from=build /build/target/release/homeferry /usr/local/bin/homeferry
 COPY LICENSE /usr/share/doc/homeferry/LICENSE
 ENV HOMEFERRY_PORT=8080 HOMEFERRY_STATE_DIR=/state
