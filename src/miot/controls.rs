@@ -3,6 +3,9 @@ use serde_json::{Value, json};
 
 use super::{Capability, Property, Role, Service, Spec, SpecProperty, name};
 
+const P8: &str = "urn:miot-spec-v2:device:fan:0000A005:dmaker-p8:2";
+pub(super) const M2: &str = "urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-m2:1";
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) enum ControlGroup {
     Curtain {
@@ -23,6 +26,17 @@ pub(crate) enum ControlGroup {
         modes: Mode,
         limits: Setpoint,
     },
+    Fan {
+        power: Property,
+        speed: Property,
+        swing: Property,
+        levels: [u8; 3],
+    },
+    Purifier {
+        power: Property,
+        mode: Property,
+        modes: [u8; 3],
+    },
 }
 
 impl ControlGroup {
@@ -41,6 +55,13 @@ impl ControlGroup {
                 setpoint,
                 ..
             } => vec![power, mode, temperature, setpoint],
+            Self::Fan {
+                power,
+                speed,
+                swing,
+                ..
+            } => vec![power, speed, swing],
+            Self::Purifier { power, mode, .. } => vec![power, mode],
             Self::Airer { .. } => Vec::new(),
         }
     }
@@ -67,6 +88,13 @@ impl ControlGroup {
                 setpoint,
                 ..
             } => vec![power, mode, temperature, setpoint],
+            Self::Fan {
+                power,
+                speed,
+                swing,
+                ..
+            } => vec![power, speed, swing],
+            Self::Purifier { power, mode, .. } => vec![power, mode],
             Self::Airer { motor, .. } => vec![motor],
         };
         for property in properties {
@@ -242,6 +270,25 @@ pub(super) fn resolve(spec: &Spec, capabilities: &[Capability]) -> Option<Contro
     match device {
         "curtain" => curtain(service),
         "air-conditioner" => air_conditioner(service, capabilities),
+        "fan" if spec.urn == P8 => {
+            let speed = field(service, "fan-level", true)?;
+            let [low, medium, high] = codes(speed, ["Level1", "Level2", "Level3"])?;
+            Some(ControlGroup::Fan {
+                power: boolean_field(service, "on")?,
+                speed: key(service, speed),
+                swing: boolean_field(service, "horizontal-swing")?,
+                levels: [low?, medium?, high?],
+            })
+        }
+        "air-purifier" if spec.urn == M2 => {
+            let mode = field(service, "mode", true)?;
+            let [favorite, auto, sleep] = codes(mode, ["Favorite", "Auto", "Sleep"])?;
+            Some(ControlGroup::Purifier {
+                power: boolean_field(service, "on")?,
+                mode: key(service, mode),
+                modes: [favorite?, auto?, sleep?],
+            })
+        }
         _ => None,
     }
 }
@@ -312,6 +359,11 @@ fn air_conditioner(service: &Service, capabilities: &[Capability]) -> Option<Con
     })
 }
 
+fn boolean_field(service: &Service, label: &str) -> Option<Property> {
+    let property = field(service, label, true)?;
+    (property.format == "bool").then(|| key(service, property))
+}
+
 pub(super) fn field<'a>(
     service: &'a Service,
     label: &str,
@@ -373,7 +425,10 @@ fn enum_entries(property: &SpecProperty) -> Option<Vec<(u8, &str)>> {
         .collect()
 }
 
-fn codes<const N: usize>(property: &SpecProperty, names: [&str; N]) -> Option<[Option<u8>; N]> {
+pub(super) fn codes<const N: usize>(
+    property: &SpecProperty,
+    names: [&str; N],
+) -> Option<[Option<u8>; N]> {
     let mut found = [None; N];
     for (code, label) in enum_entries(property)? {
         if let Some(index) = names

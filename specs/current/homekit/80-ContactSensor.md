@@ -1,6 +1,6 @@
 # ContactSensor · `80`
 
-HAP service UUID `00000080-0000-1000-8000-0026BB765291`. Candidate service.
+HAP service UUID `00000080-0000-1000-8000-0026BB765291`. Published for Aqara AQ2.
 
 [HomeKit service index](device-capabilities.md) · [Xiaomi contact sensors](../xiaomi/0000A016-magnet-sensor.md)
 
@@ -12,7 +12,7 @@ HAP service UUID `00000080-0000-1000-8000-0026BB765291`. Candidate service.
 
 ## Mapping notes
 
-ContactSensorState uses `0` when physical contact is detected and `1` when it is absent. A Boolean provider reading may have a different polarity. Battery and tamper status can be added when the model reports them.
+ContactSensorState uses `0` when physical contact is detected and `1` when it is absent. Aqara AQ2 reports a Boolean closed state, so `true` maps to `0`.
 
 ## Optional HAP characteristics
 

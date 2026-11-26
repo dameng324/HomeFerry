@@ -100,6 +100,7 @@ pub(super) const SERVICE_IID: u64 = 2_000_000;
 pub(in crate::hap) const HVAC_MODE_IID: u64 = SERVICE_IID + 9;
 pub(in crate::hap) const HVAC_TEMP_IID: u64 = SERVICE_IID + 10;
 pub(in crate::hap) const HVAC_UNITS_IID: u64 = SERVICE_IID + 11;
+pub(super) const ACTIVE_IID: u64 = SERVICE_IID + 12;
 
 #[derive(Clone)]
 pub(in crate::hap) enum Encoding {
@@ -108,6 +109,9 @@ pub(in crate::hap) enum Encoding {
     Position,
     AirerTarget { up: u8, down: u8 },
     AirerHold(u8),
+    Binary,
+    FanSpeed([u8; 3]),
+    PurifierMode([u8; 3]),
 }
 
 impl Encoding {
@@ -115,6 +119,26 @@ impl Encoding {
         match self {
             Self::Scalar(role) => miot::normalize(*role, value.clone()),
             Self::LightLevel(level) => level.observe(value),
+            Self::Binary => power_state(value).map(|on| json!(u8::from(on))),
+            Self::FanSpeed(levels) => {
+                if value.as_bool() == Some(false) {
+                    Some(json!(0))
+                } else {
+                    let native = u8::try_from(value.as_u64()?).ok()?;
+                    let level = levels.iter().position(|level| *level == native)?;
+                    Some(json!([33, 67, 100][level]))
+                }
+            }
+            Self::PurifierMode([manual, auto, sleep]) => {
+                let native = u8::try_from(value.as_u64()?).ok()?;
+                if native == *auto {
+                    Some(json!(1))
+                } else if native == *manual || native == *sleep {
+                    Some(json!(0))
+                } else {
+                    None
+                }
+            }
             Self::AirerTarget { up, down } => {
                 airer_position(value, *up, *down).map(|position| json!(position))
             }
@@ -126,6 +150,22 @@ impl Encoding {
         match self {
             Self::Scalar(role) => miot::normalize(*role, value.clone()),
             Self::LightLevel(level) => level.encode(value),
+            Self::Binary => power_state(value).map(Value::from),
+            Self::FanSpeed(levels) => {
+                let speed = value
+                    .as_f64()
+                    .filter(|speed| (0.0..=100.0).contains(speed))?;
+                if speed == 0.0 {
+                    Some(json!(false))
+                } else {
+                    let index = ((speed * 3.0 / 100.0).round() as usize).max(1) - 1;
+                    Some(json!(levels[index]))
+                }
+            }
+            Self::PurifierMode(modes) => {
+                let mode = usize::try_from(value.as_u64()?).ok()?;
+                (mode < 2).then(|| json!(modes[mode]))
+            }
             Self::Position => position(value),
             Self::AirerTarget { up, down } => match value.as_u64()? {
                 0 => Some(json!(down)),
@@ -172,6 +212,8 @@ pub(super) fn service_type(group: &ControlGroup) -> &'static str {
     match group {
         ControlGroup::Curtain { .. } | ControlGroup::Airer { .. } => "8C",
         ControlGroup::AirConditioner { .. } => "4A",
+        ControlGroup::Fan { .. } => "B7",
+        ControlGroup::Purifier { .. } => "BB",
     }
 }
 
@@ -189,6 +231,76 @@ pub(super) fn characteristics<'a>(
         control,
     };
     match group {
+        ControlGroup::Fan {
+            power,
+            speed,
+            swing,
+            levels,
+        } => {
+            let encoding = Encoding::FanSpeed(*levels);
+            let rotation = match lookup(power).and_then(power_state) {
+                Some(false) => Some(json!(0)),
+                Some(true) => lookup(speed).and_then(|value| encoding.observed(value)),
+                None => None,
+            };
+            vec![
+                new(
+                    12,
+                    "B0",
+                    "uint8",
+                    binary_metadata(),
+                    lookup(power).and_then(|value| Encoding::Binary.observed(value)),
+                    Some((power, Encoding::Binary)),
+                ),
+                new(
+                    13,
+                    "29",
+                    "float",
+                    json!({"unit":"percentage","minValue":0,"maxValue":100,"minStep":1}),
+                    rotation,
+                    Some((speed, encoding)),
+                ),
+                new(
+                    14,
+                    "B6",
+                    "uint8",
+                    binary_metadata(),
+                    lookup(swing).and_then(|value| Encoding::Binary.observed(value)),
+                    Some((swing, Encoding::Binary)),
+                ),
+            ]
+        }
+        ControlGroup::Purifier { power, mode, modes } => {
+            let encoding = Encoding::PurifierMode(*modes);
+            vec![
+                new(
+                    12,
+                    "B0",
+                    "uint8",
+                    binary_metadata(),
+                    lookup(power).and_then(|value| Encoding::Binary.observed(value)),
+                    Some((power, Encoding::Binary)),
+                ),
+                new(
+                    15,
+                    "A9",
+                    "uint8",
+                    json!({"minValue":0,"maxValue":2,"minStep":1}),
+                    lookup(power)
+                        .and_then(power_state)
+                        .map(|on| json!(if on { 2 } else { 0 })),
+                    None,
+                ),
+                new(
+                    16,
+                    "A8",
+                    "uint8",
+                    binary_metadata(),
+                    lookup(mode).and_then(|value| encoding.observed(value)),
+                    Some((mode, encoding)),
+                ),
+            ]
+        }
         ControlGroup::Curtain {
             position: current,
             target,
@@ -338,6 +450,10 @@ pub(super) fn characteristics<'a>(
             ]
         }
     }
+}
+
+fn binary_metadata() -> Value {
+    json!({"minValue":0,"maxValue":1,"minStep":1})
 }
 
 fn airer_position(value: &Value, up: u8, down: u8) -> Option<u8> {

@@ -1,6 +1,6 @@
 # FilterMaintenance · `BA`
 
-HAP service UUID `000000BA-0000-1000-8000-0026BB765291`. Candidate service.
+HAP service UUID `000000BA-0000-1000-8000-0026BB765291`. Published for Zhimi M2.
 
 [HomeKit service index](device-capabilities.md) · [Xiaomi air purifiers](../xiaomi/0000A007-air-purifier.md) · [Xiaomi vacuums](../xiaomi/0000A006-vacuum.md)
 
@@ -12,7 +12,7 @@ HAP service UUID `000000BA-0000-1000-8000-0026BB765291`. Candidate service.
 
 ## Mapping notes
 
-FilterChangeIndication signals whether a change is required. FilterLifeLevel is an optional percentage and ResetFilterIndication is a separate command when supported. Capture the thresholds and provider action semantics for the exact model.
+FilterLifeLevel reports the native percentage. FilterChangeIndication requests a change at `0%`. Both are read-only.
 
 ## Optional HAP characteristics
 

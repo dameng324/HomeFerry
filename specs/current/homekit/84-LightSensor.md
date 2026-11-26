@@ -1,8 +1,8 @@
 # LightSensor · `84`
 
-HAP service UUID `00000084-0000-1000-8000-0026BB765291`. Candidate service.
+HAP service UUID `00000084-0000-1000-8000-0026BB765291`. Published for Xiaomi 03.
 
-[HomeKit service index](device-capabilities.md) · [Xiaomi motion and lux sensors](../xiaomi/0000A014-motion-sensor.md)
+[HomeKit service index](device-capabilities.md) · [Xiaomi 03](../xiaomi/0000A0BF-occupancy-sensor.md)
 
 ## Required characteristics
 
@@ -12,7 +12,7 @@ HAP service UUID `00000084-0000-1000-8000-0026BB765291`. Candidate service.
 
 ## Mapping notes
 
-CurrentAmbientLightLevel is a lux value. Check the provider unit and how a zero reading maps into the HAP minimum. A missing observation needs the normal unavailable state.
+Xiaomi 03 reports illuminance in lux. Zero is presented as `0.0001` lux, the HAP minimum. Missing observations are unavailable.
 
 ## Optional HAP characteristics
 

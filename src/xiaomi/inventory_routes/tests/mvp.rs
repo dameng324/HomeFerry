@@ -8,6 +8,8 @@ use hap_transport::{HapConnection, SecureSession};
 
 use super::*;
 
+mod room_devices;
+
 const KINDS: &[&str] = &[
     "switch",
     "outlet",
@@ -51,6 +53,9 @@ struct Provider {
     light_mode: AtomicU8,
     include_basic_light: AtomicBool,
     include_compound: AtomicBool,
+    include_room_devices: AtomicBool,
+    room_values: std::sync::Mutex<BTreeMap<(String, u64, u64), Value>>,
+    room_writes: std::sync::Mutex<Vec<(String, u64, u64, Value)>>,
     airer_light: AtomicBool,
     bath_light: AtomicBool,
     lift_writes: std::sync::Mutex<Vec<u64>>,
@@ -76,6 +81,9 @@ async fn spec(
     assert!(headers.get(header::COOKIE).is_none());
     assert!(headers.get("x-client-appid").is_none());
     let ty = &params["type"];
+    if let Some(response) = room_devices::spec(ty) {
+        return Json(response);
+    }
     if matches!(ty.as_str(), AIRER_SPEC | BATH_SPEC) {
         let light = if ty == AIRER_SPEC { 3 } else { 2 };
         let mut services = vec![
@@ -189,6 +197,7 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
         }).chain(std::iter::once(json!({"did":"fixture-relay","name":"Parent relay","model":"lumi.ctrl_neutral2.v1","spec_type":RELAY_SPEC})))
             .chain(state.include_basic_light.load(SeqCst).then(|| json!({"did":"basic-light","name":"Basic light","spec_type":"urn:miot-spec-v2:device:light:0:basic-fixture:1"})))
             .chain(state.include_compound.load(SeqCst).then_some([("airer", AIRER_SPEC), ("bath-heater", BATH_SPEC)]).into_iter().flatten().map(|(id, urn)| json!({"did":id,"name":id,"spec_type":urn})))
+            .chain(state.include_room_devices.load(SeqCst).then(room_devices::inventory).into_iter().flatten())
             .collect::<Vec<_>>()})),
         "/app/miotspec/prop/get" => {
             assert_eq!(request["datasource"], 1);
@@ -245,6 +254,18 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                             ("fixture-relay", 2 | 3, 2) => (0, json!(format!("Relay {siid}"))),
                             ("fixture-relay", 2, 3) => (0, json!(0)),
                             ("fixture-relay", 3, 3) => (0, json!(state.relay_mode.load(SeqCst))),
+                            (did, _, _) if room_devices::contains(did) => {
+                                let value = state
+                                    .room_values
+                                    .lock()
+                                    .unwrap()
+                                    .get(&(did.into(), siid, piid))
+                                    .cloned();
+                                (
+                                    if value.is_some() { 0 } else { -1 },
+                                    value.unwrap_or(Value::Null),
+                                )
+                            }
                             _ => panic!("unexpected property read"),
                         };
                         json!({"did":did,"siid":siid,"piid":piid,"code":code,"value":value})
@@ -258,6 +279,23 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
             let piid = property["piid"].as_u64().unwrap();
             let siid = property["siid"].as_u64().unwrap();
             let value = &property["value"];
+            if room_devices::contains(did) {
+                assert!(matches!(
+                    (did, siid, piid),
+                    ("fan", 2, 1..=3) | ("purifier", 2, 1..=2)
+                ));
+                state
+                    .room_writes
+                    .lock()
+                    .unwrap()
+                    .push((did.into(), siid, piid, value.clone()));
+                state
+                    .room_values
+                    .lock()
+                    .unwrap()
+                    .insert((did.into(), siid, piid), value.clone());
+                return envelope(json!([{"did":did,"siid":siid,"piid":piid,"code":0}]));
+            }
             if did == "air-conditioner" && siid == 3 {
                 match piid {
                     2 => state

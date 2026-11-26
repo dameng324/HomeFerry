@@ -1,6 +1,6 @@
 # AirQualitySensor · `8D`
 
-HAP service UUID `0000008D-0000-1000-8000-0026BB765291`. Candidate service.
+HAP service UUID `0000008D-0000-1000-8000-0026BB765291`. Published for Zhimi M2.
 
 [HomeKit service index](device-capabilities.md) · [Xiaomi air purifiers](../xiaomi/0000A007-air-purifier.md)
 
@@ -12,7 +12,7 @@ HAP service UUID `0000008D-0000-1000-8000-0026BB765291`. Candidate service.
 
 ## Mapping notes
 
-AirQuality is a qualitative HAP enum. Raw PM2.5 concentration has its own float characteristic. A mapping needs a verified unit before it can publish particulate density or define a qualitative threshold policy.
+The M2 publishes PM2.5 density in µg/m³. HomeFerry derives the five descriptive quality levels with inclusive upper bounds of `12`, `35`, `55` and `150` µg/m³ for levels `1` through `4`. Higher readings use level `5`. Missing and invalid readings are unavailable.
 
 ## Optional HAP characteristics
 

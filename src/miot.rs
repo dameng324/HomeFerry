@@ -36,6 +36,11 @@ pub(crate) enum Kind {
     Light,
     Temperature,
     Humidity,
+    Contact,
+    Occupancy,
+    Illuminance,
+    AirQuality,
+    Filter,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -45,6 +50,11 @@ pub(crate) enum Role {
     Humidity,
     Brightness,
     ColorTemperature,
+    Contact,
+    Occupancy,
+    Illuminance,
+    Particulates,
+    FilterLife,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -130,6 +140,12 @@ pub(crate) fn valid_urn(urn: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b".:-_".contains(&b))
 }
 
+pub(crate) fn protected_outlet(model: Option<&str>, urn: Option<&str>) -> bool {
+    model == Some("lumi.plug.v1")
+        || urn
+            .is_some_and(|urn| urn.starts_with("urn:miot-spec-v2:device:outlet:0000A002:lumi-v1:"))
+}
+
 pub(crate) async fn spec(
     client: &reqwest::Client,
     endpoint: &Url,
@@ -165,6 +181,14 @@ fn parse(body: &[u8], urn: &str) -> Result<Profile, ()> {
     if spec.urn != urn || !valid_urn(urn) {
         return Err(());
     }
+    let aq2 = urn == "urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1";
+    let presence = urn == "urn:miot-spec-v2:device:occupancy-sensor:0000A0BF:xiaomi-03:3";
+    let purifier = urn == controls::M2;
+    let combined_sensor = matches!(
+        urn,
+        "urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1"
+            | "urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t9:1"
+    );
     let power = match name(urn, "device") {
         Some("light") => Some(Kind::Light),
         Some("outlet" | "power-strip") => Some(Kind::Outlet),
@@ -230,15 +254,59 @@ fn parse(body: &[u8], urn: &str) -> Result<Profile, ()> {
                 {
                     (Kind::Switch, Role::Power, true)
                 }
-                (Some("environment" | "temperature-sensor"), Some("temperature"), _)
-                    if numeric && prop.unit.as_deref() == Some("celsius") =>
+                (
+                    Some("environment" | "temperature-sensor" | "temperature-humidity-sensor"),
+                    Some("temperature"),
+                    _,
+                ) if (svc != Some("temperature-humidity-sensor") || combined_sensor)
+                    && numeric
+                    && prop.unit.as_deref() == Some("celsius") =>
                 {
                     (Kind::Temperature, Role::Temperature, false)
                 }
-                (Some("environment" | "humidity-sensor"), Some("relative-humidity"), _)
-                    if numeric && prop.unit.as_deref() == Some("percentage") =>
+                (
+                    Some("environment" | "humidity-sensor" | "temperature-humidity-sensor"),
+                    Some("relative-humidity"),
+                    _,
+                ) if (svc != Some("temperature-humidity-sensor") || combined_sensor)
+                    && numeric
+                    && prop.unit.as_deref() == Some("percentage") =>
                 {
                     (Kind::Humidity, Role::Humidity, false)
+                }
+                (Some("magnet-sensor"), Some("contact-state"), _)
+                    if aq2 && prop.format == "bool" =>
+                {
+                    (Kind::Contact, Role::Contact, false)
+                }
+                (Some("occupancy-sensor"), Some("occupancy-status"), _)
+                    if presence
+                        && controls::codes(prop, ["No One", "Has One", "Quick Check"])
+                            == Some([Some(0), Some(1), Some(2)]) =>
+                {
+                    (Kind::Occupancy, Role::Occupancy, false)
+                }
+                (Some("occupancy-sensor"), Some("illumination"), _)
+                    if presence && numeric && prop.unit.as_deref() == Some("lux") =>
+                {
+                    (Kind::Illuminance, Role::Illuminance, false)
+                }
+                (Some("environment"), Some("pm2.5-density"), _)
+                    if purifier
+                        && numeric
+                        && prop.urn
+                            == "urn:miot-spec-v2:property:pm2.5-density:00000034:zhimi-m2:1"
+                        && matches!(
+                            prop.unit.as_deref(),
+                            None | Some("micrograms-per-cubic-meter")
+                        ) =>
+                {
+                    (Kind::AirQuality, Role::Particulates, false)
+                }
+                (Some("filter"), Some("filter-life-level"), _)
+                    if purifier && numeric && prop.unit.as_deref() == Some("percentage") =>
+                {
+                    (Kind::Filter, Role::FilterLife, false)
                 }
                 _ => continue,
             };
@@ -299,10 +367,22 @@ pub(crate) fn normalize(role: Role, value: Value) -> Option<Value> {
             .filter(|n| n.is_finite())
             .map(|n| serde_json::json!(n)),
         Role::Brightness | Role::ColorTemperature => None,
-        Role::Humidity => value
+        Role::Humidity | Role::FilterLife => value
             .as_f64()
             .filter(|n| (0.0..=100.0).contains(n))
-            .map(|n| serde_json::json!(n)),
+            .map(Value::from),
+        Role::Contact => normalize(Role::Power, value)
+            .and_then(|value| value.as_bool())
+            .map(|closed| Value::from(u8::from(!closed))),
+        Role::Occupancy => value.as_u64().filter(|n| *n <= 1).map(Value::from),
+        Role::Illuminance => value
+            .as_f64()
+            .filter(|n| (0.0..=1000.0).contains(n))
+            .map(|n| Value::from(n.max(0.0001))),
+        Role::Particulates => value
+            .as_f64()
+            .filter(|n| (0.0..=600.0).contains(n))
+            .map(Value::from),
     }
 }
 

@@ -58,6 +58,8 @@ pub(super) struct WriteTarget {
     property: miot::Property,
     encoding: Encoding,
     light: bool,
+    fan_power: Option<miot::Property>,
+    grouped: bool,
 }
 
 pub(super) struct CommandResponse {
@@ -66,20 +68,21 @@ pub(super) struct CommandResponse {
 }
 
 impl WriteTarget {
-    pub(super) fn same_light_service(&self, other: &Self) -> bool {
-        self.light
-            && other.light
+    pub(super) fn same_service(&self, other: &Self) -> bool {
+        self.grouped
+            && other.grouped
             && self.key == other.key
             && self.urn == other.urn
             && self.property.siid == other.property.siid
+            && self.light == other.light
     }
 
     pub(super) fn hold_position(&self) -> bool {
         matches!(self.encoding, Encoding::AirerHold(_))
     }
 
-    pub(super) fn is_light(&self) -> bool {
-        self.light
+    pub(super) fn is_grouped(&self) -> bool {
+        self.grouped
     }
     pub(super) fn encode(&self, value: &Value) -> Option<(Value, Value)> {
         let payload = self.encoding.encode(value)?;
@@ -94,6 +97,7 @@ impl WriteTarget {
 impl Live {
     pub(super) async fn new(devices: Devices, store: &Store) -> Self {
         let (mut layout, restored_fingerprint) = store.saved_catalog(devices.link().await);
+        layout.retain(|_, device| !miot::protected_outlet(None, Some(&device.urn)));
         for device in layout.values_mut() {
             limit_capabilities(&mut device.capabilities, &mut device.controls);
         }
@@ -141,16 +145,24 @@ impl Live {
                     Kind::Light => ("43", "25", "bool", json!({})),
                     Kind::Temperature => ("8A", "11", "float", json!({"unit":"celsius","minValue":CURRENT_TEMPERATURE_MIN,"maxValue":CURRENT_TEMPERATURE_MAX,"minStep":0.1})),
                     Kind::Humidity => ("82", "10", "float", json!({"unit":"percentage","minValue":0,"maxValue":100,"minStep":0.1})),
+                    Kind::Contact => ("80", "6A", "uint8", json!({"minValue":0,"maxValue":1,"minStep":1})),
+                    Kind::Occupancy => ("86", "71", "uint8", json!({"minValue":0,"maxValue":1,"minStep":1})),
+                    Kind::Illuminance => ("84", "6B", "float", json!({"unit":"lux","minValue":0.0001,"maxValue":100000,"minStep":0.0001})),
+                    Kind::AirQuality => ("8D", "C6", "float", json!({"minValue":0,"maxValue":1000,"minStep":1})),
+                    Kind::Filter => ("BA", "AB", "float", json!({"minValue":0,"maxValue":100,"minStep":1})),
                 };
                 let value = state.value(&cap.property).and_then(|value| exposed_value(cap.role, value));
                 let mut characteristic = json!({"iid":base+1,"type":ty,"format":format,"perms":if cap.writable { vec!["pr","pw","ev"] } else { vec!["pr","ev"] }});
                 if let (Some(fields), Some(meta)) = (characteristic.as_object_mut(), meta.as_object()) { fields.extend(meta.clone()); }
                 if let Some(value) = &value { characteristic["value"] = value.clone(); }
                 let mut chars = vec![characteristic];
-                if cap.kind == Kind::Outlet {
-                    let mut in_use = json!({"iid":base+2,"type":"26","format":"bool","perms":["pr","ev"]});
-                    if let Some(value) = value { in_use["value"] = value; }
-                    chars.push(in_use);
+                if let Some((ty, format, metadata)) = secondary_characteristic(cap.kind) {
+                    let mut item = json!({"iid":base+2,"type":ty,"format":format,"perms":["pr","ev"]});
+                    item.as_object_mut().expect("characteristic object").extend(metadata);
+                    if let Some(value) = value.as_ref().and_then(|value| secondary_value(cap.kind, value)) {
+                        item["value"] = value;
+                    }
+                    chars.push(item);
                 }
                 if cap.kind == Kind::Light {
                     for adjustment in mapped.capabilities.iter().filter(|candidate| candidate.property.siid == cap.property.siid) {
@@ -182,6 +194,8 @@ impl Live {
             property: property.clone(),
             encoding,
             light,
+            fan_power: None,
+            grouped: light,
         };
         if id > SERVICE_IID {
             let group = device.controls.as_ref()?;
@@ -189,13 +203,24 @@ impl Live {
                 .into_iter()
                 .find(|item| item.iid == id)
                 .map(|item| {
-                    item.control
-                        .map(|(property, encoding)| bind(property, encoding, false))
+                    item.control.map(|(property, encoding)| {
+                        let mut target = bind(property, encoding, false);
+                        target.grouped = matches!(
+                            group,
+                            miot::ControlGroup::Fan { .. } | miot::ControlGroup::Purifier { .. }
+                        );
+                        if let miot::ControlGroup::Fan { power, .. } = group
+                            && matches!(target.encoding, Encoding::FanSpeed(_))
+                        {
+                            target.fan_power = Some(power.clone());
+                        }
+                        target
+                    })
                 });
         }
         device.capabilities.iter().find_map(|cap| {
             let base = iid(cap);
-            if id == base + 1 || (cap.kind == Kind::Outlet && id == base + 2) {
+            if id == base + 1 || (id == base + 2 && secondary_characteristic(cap.kind).is_some()) {
                 Some((cap.writable && id == base + 1).then(|| {
                     bind(
                         &cap.property,
@@ -247,7 +272,7 @@ impl Live {
         Ok(())
     }
 
-    pub(super) async fn write_light(
+    pub(super) async fn write_service(
         &self,
         writes: Vec<(u64, WriteTarget, &Value)>,
         graph: &Graph,
@@ -262,34 +287,51 @@ impl Live {
                 return None;
             }
             let (payload, response) = target.encode(value)?;
-            let order = match (&target.encoding, payload.as_bool()) {
-                (Encoding::Scalar(Role::Power), Some(true)) => 0,
-                (Encoding::Scalar(Role::Power), Some(false)) => 2,
-                _ => 1,
+            let (property, order) = match (&target.encoding, payload.as_bool()) {
+                (Encoding::Scalar(Role::Power), Some(true)) => (target.property, 0),
+                (Encoding::Scalar(Role::Power), Some(false)) => (target.property, 2),
+                (Encoding::FanSpeed(_), Some(false)) => (target.fan_power?, 2),
+                (Encoding::Binary, Some(on)) if iid == controls::ACTIVE_IID => {
+                    (target.property, if on { 0 } else { 2 })
+                }
+                _ => (target.property, 1),
             };
-            entries.push((order, iid, target.property, payload, response));
+            entries.push((order, iid, property, payload, response));
         }
         entries.sort_by_key(|(order, ..)| *order);
-        let commands = entries
-            .iter()
-            .map(|(_, _, property, value, _)| (property.clone(), value.clone()))
-            .collect::<Vec<_>>();
-        let count = match self.devices.write_properties(key, urn, commands).await {
+        let mut commands: Vec<(miot::Property, Value)> = Vec::new();
+        let mut responses = Vec::new();
+        for (_, iid, property, payload, response) in entries {
+            let index = if let Some(index) = commands.iter().position(|(key, _)| *key == property) {
+                if commands[index].1 != payload {
+                    return None;
+                }
+                index
+            } else {
+                commands.push((property, payload));
+                commands.len() - 1
+            };
+            responses.push((index, iid, response));
+        }
+        let count = match self
+            .devices
+            .write_properties(key, urn, commands.clone())
+            .await
+        {
             Ok(count) => count,
             Err(error) => return Some(Err(error)),
         };
         self.update(
             graph,
-            entries
-                .iter()
+            commands
+                .into_iter()
                 .take(count)
-                .map(|(_, _, property, value, _)| (property.clone(), Some(value.clone()))),
+                .map(|(key, value)| (key, Some(value))),
             source,
         );
-        Some(Ok(entries
+        Some(Ok(responses
             .into_iter()
-            .enumerate()
-            .map(|(index, (_, iid, _, _, value))| CommandResponse {
+            .map(|(index, iid, value)| CommandResponse {
                 iid,
                 value: (index < count).then_some(value),
             })
@@ -675,19 +717,27 @@ impl Live {
             let Some(value) = exposed_value(cap.role, &value) else {
                 continue;
             };
-            if previous.is_some_and(|prior| {
-                prior.updated.elapsed() < STALE
-                    && exposed_value(cap.role, &prior.value).as_ref() == Some(&value)
-            }) {
+            let old_value = previous
+                .as_ref()
+                .filter(|prior| prior.updated.elapsed() < STALE)
+                .and_then(|prior| exposed_value(cap.role, &prior.value));
+            if old_value.as_ref() == Some(&value) {
                 continue;
             }
+            let secondary = secondary_value(cap.kind, &value);
             let _ = graph.changes.send(Change {
                 aid,
                 iid: iid(&cap) + 1,
-                value: value.clone(),
+                value,
                 source,
             });
-            if cap.kind == Kind::Outlet {
+            if let Some(value) = secondary
+                && old_value
+                    .as_ref()
+                    .and_then(|prior| secondary_value(cap.kind, prior))
+                    .as_ref()
+                    != Some(&value)
+            {
                 let _ = graph.changes.send(Change {
                     aid,
                     iid: iid(&cap) + 2,
@@ -751,6 +801,43 @@ impl State {
                 .filter_map(move |item| Some(((aid, item.iid), item.value?)))
             })
             .collect()
+    }
+}
+
+fn secondary_characteristic(
+    kind: Kind,
+) -> Option<(&'static str, &'static str, serde_json::Map<String, Value>)> {
+    let (ty, format, metadata) = match kind {
+        Kind::Outlet => ("26", "bool", json!({})),
+        Kind::AirQuality => (
+            "95",
+            "uint8",
+            json!({"minValue":0,"maxValue":5,"minStep":1}),
+        ),
+        Kind::Filter => (
+            "AC",
+            "uint8",
+            json!({"minValue":0,"maxValue":1,"minStep":1}),
+        ),
+        _ => return None,
+    };
+    Some((ty, format, metadata.as_object()?.clone()))
+}
+
+fn secondary_value(kind: Kind, value: &Value) -> Option<Value> {
+    match kind {
+        Kind::Outlet => Some(value.clone()),
+        Kind::AirQuality => {
+            let density = value.as_f64()?;
+            let quality = [12.0, 35.0, 55.0, 150.0]
+                .iter()
+                .take_while(|limit| density > **limit)
+                .count()
+                + 1;
+            Some(json!(quality))
+        }
+        Kind::Filter => Some(json!(u8::from(value.as_f64()? == 0.0))),
+        _ => None,
     }
 }
 
@@ -820,6 +907,17 @@ fn iid(cap: &Capability) -> u64 {
         Role::Humidity => 8,
         Role::Brightness => 12,
         Role::ColorTemperature => 14,
+        role => {
+            let offset = match role {
+                Role::Contact => 0,
+                Role::Occupancy => 2,
+                Role::Illuminance => 4,
+                Role::Particulates => 6,
+                Role::FilterLife => 9,
+                _ => unreachable!("existing roles use the original namespace"),
+            };
+            return 1_100_000 + u64::from(cap.property.siid) * 12 + offset;
+        }
     };
     100 + u64::from(cap.property.siid) * 16 + role
 }

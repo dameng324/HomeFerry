@@ -1,6 +1,6 @@
 # AirPurifier · `BB`
 
-HAP service UUID `000000BB-0000-1000-8000-0026BB765291`. Candidate service.
+HAP service UUID `000000BB-0000-1000-8000-0026BB765291`. Published for Zhimi M2.
 
 [HomeKit service index](device-capabilities.md) · [Xiaomi air purifiers](../xiaomi/0000A007-air-purifier.md)
 
@@ -14,7 +14,7 @@ HAP service UUID `000000BB-0000-1000-8000-0026BB765291`. Candidate service.
 
 ## Mapping notes
 
-Active represents enabled power. CurrentAirPurifierState distinguishes inactive, idle and purifying. TargetAirPurifierState selects manual or automatic operation. RotationSpeed and LockPhysicalControls are separate features. A purifier can also publish AirQualitySensor and FilterMaintenance services.
+Active controls power. The model supplies power and presets, so CurrentAirPurifierState reports purifying when power is on. Auto maps directly. Manual selects Favorite, and a native Sleep observation is shown as Manual. The accessory also publishes AirQualitySensor, FilterMaintenance, temperature and humidity.
 
 ## Optional HAP characteristics
 

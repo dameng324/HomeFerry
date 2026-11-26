@@ -16,19 +16,20 @@ Type codes are hexadecimal HAP short UUIDs. For example, service `43` expands to
 | `47` | [Outlet](47-Outlet.md) | Published for qualifying outlet services. |
 | `49` | [Switch](49-Switch.md) | Published for qualifying relay channels. |
 | `4A` | [Thermostat](4A-Thermostat.md) | Published for qualifying air conditioners. |
-| `80` | [ContactSensor](80-ContactSensor.md) | Candidate service. |
+| `80` | [ContactSensor](80-ContactSensor.md) | Published for Aqara AQ2. |
 | `82` | [HumiditySensor](82-HumiditySensor.md) | Published for qualifying relative-humidity observations. |
-| `84` | [LightSensor](84-LightSensor.md) | Candidate service. |
+| `84` | [LightSensor](84-LightSensor.md) | Published for Xiaomi 03. |
 | `85` | [MotionSensor](85-MotionSensor.md) | Candidate service. |
+| `86` | [OccupancySensor](86-OccupancySensor.md) | Published for Xiaomi 03. |
 | `89` | [StatelessProgrammableSwitch](89-StatelessProgrammableSwitch.md) | Candidate event service. |
 | `8A` | [TemperatureSensor](8A-TemperatureSensor.md) | Published for qualifying Celsius observations. |
 | `8C` | [WindowCovering](8C-WindowCovering.md) | Published for a compatible positionable curtain. |
-| `8D` | [AirQualitySensor](8D-AirQualitySensor.md) | Candidate service. |
+| `8D` | [AirQualitySensor](8D-AirQualitySensor.md) | Published for Zhimi M2. |
 | `96` | [BatteryService](96-BatteryService.md) | Candidate battery observation service. |
 | `A2` | [ProtocolInformation](A2-ProtocolInformation.md) | Published on the bridge. |
-| `B7` | [Fanv2](B7-Fanv2.md) | Candidate service. |
-| `BA` | [FilterMaintenance](BA-FilterMaintenance.md) | Candidate service. |
-| `BB` | [AirPurifier](BB-AirPurifier.md) | Candidate service. |
+| `B7` | [Fanv2](B7-Fanv2.md) | Published for Dmaker P8. |
+| `BA` | [FilterMaintenance](BA-FilterMaintenance.md) | Published for Zhimi M2. |
+| `BB` | [AirPurifier](BB-AirPurifier.md) | Published for Zhimi M2. |
 | `BC` | [HeaterCooler](BC-HeaterCooler.md) | Candidate service for independently active heater or cooler controls. |
 | `BD` | [HumidifierDehumidifier](BD-HumidifierDehumidifier.md) | Candidate service. |
 | `D0` | [Valve](D0-Valve.md) | Candidate service. |
@@ -46,6 +47,8 @@ All accessories publish AccessoryInformation `3E` at IID `1`. Identify `14` is B
 | Accessory AID | Starts at `4`. The persisted allocation key includes the Xiaomi account and region scope and the logical device ID. |
 | Basic service IID | `100 + 16 × siid + role_offset`. Power offset `0`, temperature `4`, humidity `8`. |
 | Basic characteristic IID | Service IID plus `1`, with OutletInUse at plus `2`. In a Lightbulb service from MIoT `siid`, Brightness uses offset `12 + 1` from the `siid` base and ColorTemperature uses `14 + 1`. |
+| Additional sensor service IID | `1100000 + 12 × siid + role_offset`. Contact offset `0`, occupancy `2`, illuminance `4`, air quality `6`, filter `9`. Characteristics start at service IID plus `1`. |
+| Fanv2 and AirPurifier IID | Service `2000000`. Active is `2000012`. Fan speed and swing are `2000013`–`2000014`. Purifier current and target states are `2000015`–`2000016`. |
 | WindowCovering IID | Service `2000000`. CurrentPosition, TargetPosition and PositionState are at `2000001`, `2000002`, `2000003`. |
 | Thermostat IID | Service `2000000`. CurrentTemperature `2000004`, CurrentHeatingCoolingState `2000008`, TargetHeatingCoolingState `2000009`, TargetTemperature `2000010`, TemperatureDisplayUnits `2000011`. |
 

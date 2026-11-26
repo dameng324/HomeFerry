@@ -1,6 +1,6 @@
 # Contact sensor · `0000A016`
 
-Candidate binary state mapping.
+Aqara AQ2 publishes a HomeKit ContactSensor. The native Boolean `true` represents closed contacts and maps to HomeKit `0`.
 
 [Xiaomi device index](device-capabilities.md) · [ContactSensor](../homekit/80-ContactSensor.md)
 

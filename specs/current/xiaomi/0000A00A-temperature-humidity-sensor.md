@@ -1,6 +1,6 @@
 # Temperature and humidity sensor · `0000A00A`
 
-Qualifying temperature and humidity observations publish from separate or environment services. The combined service type is a mapping candidate.
+Qualifying temperature and humidity observations publish from separate or environment services and from the combined services on MiaoMiaoCe T1 and T9.
 
 [Xiaomi device index](device-capabilities.md) · [TemperatureSensor](../homekit/8A-TemperatureSensor.md) · [HumiditySensor](../homekit/82-HumiditySensor.md)
 
@@ -9,6 +9,17 @@ Qualifying temperature and humidity observations publish from separate or enviro
 The public instance tables identify the controls and observations to verify for this device type. The [bridge mapping contract](../xiaomi-homekit.md) defines the currently published capabilities.
 
 ## Public model profiles
+
+### miaomiaoce.sensor_ht.t1 and miaomiaoce.sensor_ht.t9
+
+Public instances `urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1` and `urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t9:1`. [T1 raw JSON](#raw-json-for-miaomiaocesensor_htt1-revision-1) · [T9 raw JSON](#raw-json-for-miaomiaocesensor_htt9-revision-1)
+
+| Model | SIID | PIID | Property | Format | Access | Unit |
+| --- | --- | --- | --- | --- | --- | --- |
+| T1 | `2` | `1` | `temperature` | `float` | `r+n` | Celsius |
+| T1 | `2` | `2` | `relative-humidity` | `float` | `r+n` | Percent |
+| T9 | `3` | `1001` | `temperature` | `float` | `r+n` | Celsius |
+| T9 | `3` | `1002` | `relative-humidity` | `uint8` | `r+n` | Percent |
 
 ### lumi.weather.v1
 
@@ -48,3 +59,23 @@ Instance `urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:lumi-weat
 ```
 
 </details>
+
+### Raw JSON for miaomiaoce.sensor_ht.t1 revision 1
+
+- Instance URN `urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1`
+- Source [https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1)
+- Retrieved 2026-11-26 UTC
+
+```json
+{"type":"urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t1:1","description":"Temperature Humidity Sensor","services":[{"iid":1,"type":"urn:miot-spec-v2:service:device-information:00007801:miaomiaoce-t1:1","description":"Device Information","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:manufacturer:00000001:miaomiaoce-t1:1","description":"Device Manufacturer","format":"string","access":["read"]},{"iid":2,"type":"urn:miot-spec-v2:property:model:00000002:miaomiaoce-t1:1","description":"Device Model","format":"string","access":["read"]},{"iid":3,"type":"urn:miot-spec-v2:property:serial-number:00000003:miaomiaoce-t1:1","description":"Device Serial Number","format":"string","access":["read"]},{"iid":4,"type":"urn:miot-spec-v2:property:firmware-revision:00000005:miaomiaoce-t1:1","description":"Current Firmware Version","format":"string","access":["read"]}]},{"iid":2,"type":"urn:miot-spec-v2:service:temperature-humidity-sensor:00007814:miaomiaoce-t1:1","description":"Temperature Humidity Sensor","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:temperature:00000020:miaomiaoce-t1:1","description":"Temperature","format":"float","access":["read","notify"],"unit":"celsius","value-range":[-30,100,0.1]},{"iid":2,"type":"urn:miot-spec-v2:property:relative-humidity:0000000C:miaomiaoce-t1:1","description":"Relative Humidity","format":"float","access":["read","notify"],"unit":"percentage","value-range":[0,100,0.1]}]},{"iid":3,"type":"urn:miot-spec-v2:service:battery:00007805:miaomiaoce-t1:1","description":"Battery","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:battery-level:00000014:miaomiaoce-t1:1","description":"Battery Level","format":"uint8","access":["read","notify"],"unit":"percentage","value-range":[0,100,1]}]}]}
+```
+
+### Raw JSON for miaomiaoce.sensor_ht.t9 revision 1
+
+- Instance URN `urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t9:1`
+- Source [https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t9:1](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t9:1)
+- Retrieved 2026-11-26 UTC
+
+```json
+{"type":"urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:miaomiaoce-t9:1","description":"Temperature Humidity Sensor","services":[{"iid":1,"type":"urn:miot-spec-v2:service:device-information:00007801:miaomiaoce-t9:1","description":"Device Information","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:manufacturer:00000001:miaomiaoce-t9:1","description":"Device Manufacturer","format":"string","access":["read"],"comment":"企业标志"},{"iid":2,"type":"urn:miot-spec-v2:property:model:00000002:miaomiaoce-t9:1","description":"Device Model","format":"string","access":["read"],"comment":"产品模型"},{"iid":3,"type":"urn:miot-spec-v2:property:serial-number:00000003:miaomiaoce-t9:1","description":"Device ID","format":"string","access":["read"],"comment":"设备ID"},{"iid":4,"type":"urn:miot-spec-v2:property:firmware-revision:00000005:miaomiaoce-t9:1","description":"Current Firmware Version","format":"string","access":["read"],"comment":"固件版本号"},{"iid":5,"type":"urn:miot-spec-v2:property:serial-no:000000FF:miaomiaoce-t9:1","description":"Serial Number","format":"string","access":["read","notify"],"comment":"SN码"}],"comment":"设备信息"},{"iid":2,"type":"urn:miot-spec-v2:service:battery:00007805:miaomiaoce-t9:1","description":"Battery","properties":[{"iid":1003,"type":"urn:miot-spec-v2:property:battery-level:00000014:miaomiaoce-t9:1","description":"Battery Level","format":"uint8","access":["notify","read"],"unit":"percentage","value-range":[0,100,1],"source":4,"comment":"电池电量"}],"events":[{"iid":1001,"type":"urn:miot-spec-v2:event:low-battery:00005003:miaomiaoce-t9:1","description":"Low Battery","arguments":[],"comment":"电量低"}],"comment":"电池"},{"iid":3,"type":"urn:miot-spec-v2:service:temperature-humidity-sensor:00007814:miaomiaoce-t9:1","description":"Temperature Humidity Sensor","properties":[{"iid":1001,"type":"urn:miot-spec-v2:property:temperature:00000020:miaomiaoce-t9:1","description":"Temperature","format":"float","access":["notify","read"],"unit":"celsius","value-range":[-30,100,0.1],"source":4,"comment":"温度"},{"iid":1002,"type":"urn:miot-spec-v2:property:relative-humidity:0000000C:miaomiaoce-t9:1","description":"Relative Humidity","format":"uint8","access":["notify","read"],"unit":"percentage","value-range":[0,100,1],"source":4,"comment":"湿度"}],"comment":"温湿度传感器"}]}
+```

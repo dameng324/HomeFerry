@@ -29,19 +29,20 @@ Pages use `<device-type-id>-<name>.md`, such as `0000A004-air-conditioner.md`. B
 | Device type ID | Device type | HomeFerry mapping |
 | --- | --- | --- |
 | `0000A001` | [Light](0000A001-light.md) | Power and independently validated brightness and color temperature are published. |
-| `0000A002` | [Outlet and power strip](0000A002-outlet.md) | A qualifying `outlet` service publishes one Outlet per socket. |
+| `0000A002` | [Outlet and power strip](0000A002-outlet.md) | A qualifying `outlet` service publishes one Outlet per socket. The Aqara `lumi.plug.v1` is protected from bridge selection and command routing. |
 | `0000A003` | [Switch and split relay](0000A003-switch.md) | A `switch` device publishes qualifying `switch.on` channels. The Aqara aliases keep their existing identities. |
 | `0000A00D` | [Clothes airer](0000A00D-airer.md) | M1 Super light and lift commands with a HomeKit endpoint estimate. |
 | `0000A028` | [Bath heater](0000A028-bath-heater.md) | Viomi V1 light power. |
 | `0000A004` | [Air conditioner](0000A004-air-conditioner.md) | Native Thermostat with model-specific modes, one setpoint and ambient readings. |
-| `0000A005` | [Fan](0000A005-fan.md) | Candidate device control. Qualifying environment readings can publish today. |
+| `0000A005` | [Fan](0000A005-fan.md) | Dmaker P8 power, three speeds and horizontal swing. |
 | `0000A006` | [Robot vacuum](0000A006-vacuum.md) | Candidate integration using model-specific actions and state. |
-| `0000A007` | [Air purifier](0000A007-air-purifier.md) | Candidate device control. Qualifying temperature and humidity readings can publish today. |
-| `0000A00A` | [Temperature and humidity sensor](0000A00A-temperature-humidity-sensor.md) | Qualifying temperature and humidity observations publish from separate or environment services. The combined service type is a mapping candidate. |
+| `0000A007` | [Air purifier](0000A007-air-purifier.md) | Zhimi M2 power, modes, filter life, air quality, temperature and humidity. |
+| `0000A00A` | [Temperature and humidity sensor](0000A00A-temperature-humidity-sensor.md) | Qualifying separate and environment readings, and combined readings from MiaoMiaoCe T1 and T9. |
 | `0000A00C` | [Curtain](0000A00C-curtain.md) | One WindowCovering from a compatible position and movement service. |
 | `0000A00E` | [Humidifier](0000A00E-humidifier.md) | Candidate device control. Qualifying humidity and temperature readings can publish today. |
 | `0000A014` | [Motion sensor](0000A014-motion-sensor.md) | Candidate state and event mapping. |
-| `0000A016` | [Contact sensor](0000A016-magnet-sensor.md) | Candidate binary state mapping. |
+| `0000A016` | [Contact sensor](0000A016-magnet-sensor.md) | Aqara AQ2 contact state. |
+| `0000A0BF` | [Occupancy sensor](0000A0BF-occupancy-sensor.md) | Xiaomi 03 presence and illuminance. |
 | `0000A01A` | [Heater](0000A01A-heater.md) | Candidate dedicated heater control. Ambient temperature can publish today. |
 | `0000A01C` | [Camera](0000A01C-camera.md) | Candidate camera control and streaming integration. |
 | `0000A021` | [Remote control and wireless button](0000A021-remote-control.md) | Candidate event-driven button mapping. |

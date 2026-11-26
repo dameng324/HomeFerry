@@ -375,7 +375,7 @@ impl Graph {
                     } else if let Some(target) = target {
                         if target.hold_position() && boolean(value) == Some(false) {
                             0
-                        } else if target.is_light() {
+                        } else if target.is_grouped() {
                             if !live_write {
                                 live_write = true;
                                 let writes = batch
@@ -386,13 +386,13 @@ impl Graph {
                                         let item_value = item.value.as_ref()?;
                                         let candidate = live.capability(item.aid, item.iid)??;
                                         target
-                                            .same_light_service(&candidate)
+                                            .same_service(&candidate)
                                             .then_some((item.iid, candidate, item_value))
                                     })
                                     .collect();
                                 grouped_results = Some((
                                     write.aid,
-                                    group_result(live.write_light(writes, self, source).await),
+                                    group_result(live.write_service(writes, self, source).await),
                                 ));
                             }
                             let (status, response) = group_response(&grouped_results, write);

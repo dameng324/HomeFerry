@@ -90,10 +90,18 @@ fn provider_property(
     })
 }
 
+fn selectable(device: &inventory::Device) -> bool {
+    device.spec_type.as_deref().is_some_and(miot::valid_urn)
+        && !miot::protected_outlet(device.model.as_deref(), device.spec_type.as_deref())
+}
+
 pub(super) fn relay_route<'a>(
     snapshot: &inventory::Snapshot,
     device: &'a inventory::Device,
 ) -> Option<(&'a str, Option<u16>)> {
+    if miot::protected_outlet(device.model.as_deref(), device.spec_type.as_deref()) {
+        return None;
+    }
     let Some((parent, channel)) = split_channel(&device.id, device.model.as_deref()) else {
         return Some((&device.id, None));
     };
@@ -155,7 +163,7 @@ async fn read_selection(
         result.selectable = snapshot
             .devices
             .iter()
-            .filter(|device| device.spec_type.as_deref().is_some_and(miot::valid_urn))
+            .filter(|device| selectable(device))
             .map(|device| device.id.clone())
             .collect();
     }
@@ -189,12 +197,7 @@ async fn change_selection(inner: Arc<Inner>, change: Selection) -> Result<(), St
             .ok_or(StatusCode::CONFLICT)?;
         let scope = scope(&snapshot).ok_or(StatusCode::CONFLICT)?;
         let id = change.id;
-        if change.selected
-            && !snapshot
-                .devices
-                .iter()
-                .any(|d| d.id == id && d.spec_type.as_deref().is_some_and(miot::valid_urn))
-        {
+        if change.selected && !snapshot.devices.iter().any(|d| d.id == id && selectable(d)) {
             return Err(StatusCode::BAD_REQUEST);
         }
         let mut selected = selection(&inner, &scope)?;
@@ -244,9 +247,7 @@ pub(super) fn selection_buttons(
     };
     output.push_str("<h2>HomeKit selection</h2><p>Only supported capabilities are exposed. Use the HAP listener's live mode to enable the bridge.</p><ul>");
     for device in &snapshot.devices {
-        if !selected.contains(&device.id)
-            && !device.spec_type.as_deref().is_some_and(miot::valid_urn)
-        {
+        if !selected.contains(&device.id) && !selectable(device) {
             continue;
         }
         selection_button(
@@ -314,7 +315,7 @@ impl Devices {
         let devices = snapshot
             .devices
             .iter()
-            .filter(|d| selected.contains(&d.id))
+            .filter(|d| selected.contains(&d.id) && selectable(d))
             .filter_map(|d| {
                 Some((
                     d.id.clone(),
@@ -456,10 +457,9 @@ impl Devices {
             let scope = scope(&snapshot).ok_or(StatusCode::CONFLICT)?;
             if device_key != format!("{scope}/{did}")
                 || !selection(&inner, &scope)?.contains(&did)
-                || !snapshot
-                    .devices
-                    .iter()
-                    .any(|d| d.id == did && d.spec_type.as_deref() == Some(urn.as_str()))
+                || !snapshot.devices.iter().any(|d| {
+                    d.id == did && selectable(d) && d.spec_type.as_deref() == Some(urn.as_str())
+                })
             {
                 return Err(StatusCode::CONFLICT);
             }

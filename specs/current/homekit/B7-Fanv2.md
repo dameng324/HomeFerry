@@ -1,6 +1,6 @@
 # Fanv2 · `B7`
 
-HAP service UUID `000000B7-0000-1000-8000-0026BB765291`. Candidate service.
+HAP service UUID `000000B7-0000-1000-8000-0026BB765291`. Published for Dmaker P8.
 
 [HomeKit service index](device-capabilities.md) · [Xiaomi fans](../xiaomi/0000A005-fan.md)
 
@@ -12,7 +12,7 @@ HAP service UUID `000000B7-0000-1000-8000-0026BB765291`. Candidate service.
 
 ## Mapping notes
 
-Active controls power. Optional RotationSpeed needs a defensible percentage mapping for every native discrete level or ranged step. CurrentFanState describes actual activity. TargetFanState selects Manual or Auto where supported. RotationDirection refers to rotation direction and SwingMode refers to oscillation.
+Active controls power. RotationSpeed projects the P8 levels to `33`, `67` and `100` percent. A nonzero write selects the nearest nonzero level. A zero write switches power off and retains the native level. SwingMode controls horizontal oscillation.
 
 ## Optional HAP characteristics
 

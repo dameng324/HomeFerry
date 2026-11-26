@@ -1,6 +1,6 @@
 # Air purifier · `0000A007`
 
-Candidate device control. Qualifying temperature and humidity readings can publish today.
+Zhimi M2 publishes native power and two HomeKit modes, plus filter maintenance, air quality, temperature and humidity.
 
 [Xiaomi device index](device-capabilities.md) · [AirPurifier](../homekit/BB-AirPurifier.md) · [AirQualitySensor](../homekit/8D-AirQualitySensor.md) · [FilterMaintenance](../homekit/BA-FilterMaintenance.md)
 
@@ -9,6 +9,21 @@ Candidate device control. Qualifying temperature and humidity readings can publi
 The public instance tables identify the controls and observations to verify for this device type. The [bridge mapping contract](../xiaomi-homekit.md) defines the currently published capabilities.
 
 ## Public model profiles
+
+### zhimi.airpurifier.m2
+
+Public instance `urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-m2:1`. [Raw JSON](#raw-json-for-zhimiairpurifierm2-revision-1)
+
+| SIID | PIID | Property | Format | Access | Unit or values |
+| --- | --- | --- | --- | --- | --- |
+| `2` | `1` | `on` | `bool` | `r+w+n` | Power |
+| `2` | `2` | `mode` | `uint8` | `r+w+n` | `0` Auto, `1` Sleep, `2` Favorite |
+| `3` | `1` | `relative-humidity` | `uint8` | `r+n` | Percent |
+| `3` | `2` | `pm2.5-density` | `float` | `r+n` | `[0, 600, 1]`, µg/m³ |
+| `3` | `3` | `temperature` | `float` | `r+n` | Celsius |
+| `4` | `1` | `filter-life-level` | `uint8` | `r+n` | Percent |
+
+The instance omits the PM2.5 unit. Xiaomi's published integration maps this MIoT property to µg/m³. [Pinned Xiaomi property mapping](https://github.com/XiaoMi/ha_xiaomi_home/blob/75b3acb6325a3a8d295688b13904737d6738a6a5/custom_components/xiaomi_home/miot/specs/specv2entity.py#L622-L627)
 
 ### zhimi.airpurifier.ma4
 
@@ -81,3 +96,13 @@ Instance `urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-ma4:1`. Retrieved 
 ```
 
 </details>
+
+### Raw JSON for zhimi.airpurifier.m2 revision 1
+
+- Instance URN `urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-m2:1`
+- Source [https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-m2:1](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-m2:1)
+- Retrieved 2026-11-26 UTC
+
+```json
+{"type":"urn:miot-spec-v2:device:air-purifier:0000A007:zhimi-m2:1","description":"Air Purifier","services":[{"iid":1,"type":"urn:miot-spec-v2:service:device-information:00007801:zhimi-m2:1","description":"Device Information","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:manufacturer:00000001:zhimi-m2:1","description":"Device Manufacturer","format":"string","access":["read"]},{"iid":2,"type":"urn:miot-spec-v2:property:model:00000002:zhimi-m2:1","description":"Device Model","format":"string","access":["read"]},{"iid":3,"type":"urn:miot-spec-v2:property:serial-number:00000003:zhimi-m2:1","description":"Device Serial Number","format":"string","access":["read"]},{"iid":4,"type":"urn:miot-spec-v2:property:name:00000004:zhimi-m2:1","description":"Device Name","format":"string","access":["read"]},{"iid":5,"type":"urn:miot-spec-v2:property:firmware-revision:00000005:zhimi-m2:1","description":"Current Firmware Version","format":"string","access":["read"]}]},{"iid":2,"type":"urn:miot-spec-v2:service:air-purifier:00007811:zhimi-m2:1","description":"Air Purifier","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:on:00000006:zhimi-m2:1","description":"Switch Status","format":"bool","access":["read","write","notify"]},{"iid":2,"type":"urn:miot-spec-v2:property:mode:00000008:zhimi-m2:1","description":"Mode","format":"uint8","access":["read","write","notify"],"value-list":[{"value":0,"description":"Auto"},{"value":1,"description":"Sleep"},{"value":2,"description":"Favorite"}]}]},{"iid":3,"type":"urn:miot-spec-v2:service:environment:0000780A:zhimi-m2:1","description":"Environment","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:relative-humidity:0000000C:zhimi-m2:1","description":"Relative Humidity","format":"uint8","access":["read","notify"],"unit":"percentage","value-range":[0,100,1]},{"iid":2,"type":"urn:miot-spec-v2:property:pm2.5-density:00000034:zhimi-m2:1","description":"PM2.5 Density","format":"float","access":["read","notify"],"value-range":[0,600,1]},{"iid":3,"type":"urn:miot-spec-v2:property:temperature:00000020:zhimi-m2:1","description":"Indoor Temperature","format":"float","access":["read","notify"],"unit":"celsius","value-range":[-40,125,0.1]}]},{"iid":4,"type":"urn:miot-spec-v2:service:filter:0000780B:zhimi-m2:1","description":"Filter","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:filter-life-level:0000001E:zhimi-m2:1","description":"Filter Life Level","format":"uint8","access":["read","notify"],"unit":"percentage","value-range":[0,100,1]},{"iid":2,"type":"urn:miot-spec-v2:property:filter-used-time:00000048:zhimi-m2:1","description":"Filter Used Time","format":"uint16","access":["read","notify"],"unit":"hours","value-range":[0,10000,1]}]},{"iid":5,"type":"urn:miot-spec-v2:service:indicator-light:00007803:zhimi-m2:1","description":"Indicator Light","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:on:00000006:zhimi-m2:1","description":"Switch Status","format":"bool","access":["read","write","notify"]},{"iid":2,"type":"urn:miot-spec-v2:property:brightness:0000000D:zhimi-m2:1","description":"Brightness","format":"uint8","access":["read","write","notify"],"unit":"none","value-list":[{"value":0,"description":"brightest"},{"value":1,"description":"glimmer"},{"value":2,"description":"led_closed"}]}]},{"iid":6,"type":"urn:miot-spec-v2:service:alarm:00007804:zhimi-m2:1","description":"Alarm","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:alarm:00000012:zhimi-m2:1","description":"Alarm","format":"bool","access":["read","write","notify"]}]},{"iid":7,"type":"urn:miot-spec-v2:service:physical-controls-locked:00007807:zhimi-m2:1","description":"Physical Control Locked","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:physical-controls-locked:0000001D:zhimi-m2:1","description":"Physical Control Locked","format":"bool","access":["read","write","notify"]}]},{"iid":8,"type":"urn:miot-spec-v2:service:air-purifier-favorite:000078B2:zhimi-m2:1","description":"Air Purifier Favorite","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:favorite-fan-level:00000123:zhimi-m2:1","description":"Favorite Fan Level","format":"uint8","access":["read","write","notify"],"value-range":[0,10,1]}]}]}
+```
