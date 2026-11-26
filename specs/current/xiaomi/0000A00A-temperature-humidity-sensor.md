@@ -12,7 +12,7 @@ The public instance tables identify the controls and observations to verify for 
 
 ### lumi.weather.v1
 
-Public instance `urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:lumi-weather-v1:1`. [MIoT instance spec](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:lumi-weather-v1:1)
+Public instance `urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:lumi-weather-v1:1`. [MIoT instance spec](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:lumi-weather-v1:1) · [Raw JSON](#raw-json-for-lumiweatherv1-revision-1)
 
 #### temperature-humidity-sensor · SIID `2`
 
@@ -33,3 +33,18 @@ Miot Auto registers sensor converters for `environment` and `temperature_humidit
 3. Treat pressure in pascals as a separate sensor capability.
 
 [New model verification](device-capabilities.md#new-model-verification) · [HomeKit integration checks](../homekit/device-capabilities.md#integration-validation)
+
+## Raw instance responses
+
+### Raw JSON for lumi.weather.v1 revision 1
+
+Instance `urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:lumi-weather-v1:1`. Retrieved 2026-11-26 UTC. [Source](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:lumi-weather-v1:1)
+
+<details>
+<summary>Complete JSON response</summary>
+
+```json
+{"type":"urn:miot-spec-v2:device:temperature-humidity-sensor:0000A00A:lumi-weather-v1:1","description":"Temperature Humidity Sensor","services":[{"iid":1,"type":"urn:miot-spec-v2:service:device-information:00007801:lumi-weather-v1:1","description":"Device Information","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:manufacturer:00000001:lumi-weather-v1:1","description":"Device Manufacturer","format":"string","access":["read"]},{"iid":2,"type":"urn:miot-spec-v2:property:model:00000002:lumi-weather-v1:1","description":"Device Model","format":"string","access":["read"]},{"iid":3,"type":"urn:miot-spec-v2:property:serial-number:00000003:lumi-weather-v1:1","description":"Device Serial Number","format":"string","access":["read"]},{"iid":4,"type":"urn:miot-spec-v2:property:name:00000004:lumi-weather-v1:1","description":"Device Name","format":"string","access":["read"]},{"iid":5,"type":"urn:miot-spec-v2:property:firmware-revision:00000005:lumi-weather-v1:1","description":"Current Firmware Version","format":"string","access":["read"]}]},{"iid":2,"type":"urn:miot-spec-v2:service:temperature-humidity-sensor:00007814:lumi-weather-v1:1","description":"Temperature Humidity Sensor","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:temperature:00000020:lumi-weather-v1:1","description":"Temperature","format":"float","access":["read","notify"],"unit":"celsius","value-range":[-40,100,0.1]},{"iid":2,"type":"urn:miot-spec-v2:property:relative-humidity:0000000C:lumi-weather-v1:1","description":"Relative Humidity","format":"uint8","access":["read","notify"],"unit":"percentage","value-range":[0,100,1]},{"iid":3,"type":"urn:miot-spec-v2:property:atmospheric-pressure:00000036:lumi-weather-v1:1","description":"Atmospheric Pressure","format":"float","access":["read","notify"],"unit":"pascal","value-range":[30000,110000,1]}]}]}
+```
+
+</details>

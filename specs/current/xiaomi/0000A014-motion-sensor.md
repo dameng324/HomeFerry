@@ -12,7 +12,7 @@ The public instance tables identify the controls and observations to verify for 
 
 ### lumi.sensor_motion.aq2
 
-Public instance `urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-aq2:1`. [MIoT instance spec](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-aq2:1)
+Public instance `urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-aq2:1`. [MIoT instance spec](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-aq2:1) · [Raw JSON](#raw-json-for-lumisensor_motionaq2-revision-1)
 
 #### motion-sensor · SIID `2`
 
@@ -36,3 +36,18 @@ Miot Auto prefers `motion_state` or `no_motion_duration` and accepts certain mod
 2. Test the lux property separately and map no-motion duration or an event trigger only when supported by the model.
 
 [New model verification](device-capabilities.md#new-model-verification) · [HomeKit integration checks](../homekit/device-capabilities.md#integration-validation)
+
+## Raw instance responses
+
+### Raw JSON for lumi.sensor_motion.aq2 revision 1
+
+Instance `urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-aq2:1`. Retrieved 2026-11-26 UTC. [Source](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-aq2:1)
+
+<details>
+<summary>Complete JSON response</summary>
+
+```json
+{"type":"urn:miot-spec-v2:device:motion-sensor:0000A014:lumi-aq2:1","description":"Motion Sensor","services":[{"iid":1,"type":"urn:miot-spec-v2:service:device-information:00007801:lumi-aq2:1","description":"Device Information","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:manufacturer:00000001:lumi-aq2:1","description":"Device Manufacturer","format":"string","access":["read"]},{"iid":2,"type":"urn:miot-spec-v2:property:model:00000002:lumi-aq2:1","description":"Device Model","format":"string","access":["read"]},{"iid":3,"type":"urn:miot-spec-v2:property:serial-number:00000003:lumi-aq2:1","description":"Device Serial Number","format":"string","access":["read"]},{"iid":4,"type":"urn:miot-spec-v2:property:firmware-revision:00000005:lumi-aq2:1","description":"Current Firmware Version","format":"string","access":["read"]}]},{"iid":2,"type":"urn:miot-spec-v2:service:motion-sensor:00007825:lumi-aq2:1","description":"Motion Sensor","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:motion-state:0000007D:lumi-aq2:1","description":"Motion State","format":"bool","access":["read","notify"]},{"iid":2,"type":"urn:miot-spec-v2:property:illumination:0000004E:lumi-aq2:1","description":"Illumination","format":"uint16","access":["read","notify"],"unit":"lux","value-range":[0,65535,1]},{"iid":3,"type":"urn:miot-spec-v2:property:no-motion-duration:000000CB:lumi-aq2:1","description":"No Motion Duration","format":"uint16","access":["read","notify"],"unit":"minutes","value-list":[{"value":2,"description":"2 Minutes"},{"value":5,"description":"5 Minutes"},{"value":10,"description":"10 Minutes"},{"value":20,"description":"20 Minutes"},{"value":30,"description":"30 Minutes"}]}],"events":[{"iid":1,"type":"urn:miot-spec-v2:event:motion-detected:00005001:lumi-aq2:1","description":"Motion Detected","arguments":[]}]}]}
+```
+
+</details>

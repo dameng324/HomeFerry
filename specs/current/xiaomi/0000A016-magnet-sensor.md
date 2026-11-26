@@ -12,7 +12,7 @@ The public instance tables identify the controls and observations to verify for 
 
 ### lumi.sensor_magnet.aq2
 
-Public instance `urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1`. [MIoT instance spec](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1)
+Public instance `urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1`. [MIoT instance spec](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1) · [Raw JSON](#raw-json-for-lumisensor_magnetaq2-revision-1)
 
 #### magnet-sensor · SIID `2`
 
@@ -30,3 +30,18 @@ Miot Auto selects `contact_state` for magnet sensors and enables its state rever
 2. Check whether gateway state or delayed events can temporarily report an older position. Use observed polarity in the test fixture.
 
 [New model verification](device-capabilities.md#new-model-verification) · [HomeKit integration checks](../homekit/device-capabilities.md#integration-validation)
+
+## Raw instance responses
+
+### Raw JSON for lumi.sensor_magnet.aq2 revision 1
+
+Instance `urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1`. Retrieved 2026-11-26 UTC. [Source](https://miot-spec.org/miot-spec-v2/instance?type=urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1)
+
+<details>
+<summary>Complete JSON response</summary>
+
+```json
+{"type":"urn:miot-spec-v2:device:magnet-sensor:0000A016:lumi-aq2:1","description":"Magnet Sensor","services":[{"iid":1,"type":"urn:miot-spec-v2:service:device-information:00007801:lumi-aq2:1","description":"Device Information","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:manufacturer:00000001:lumi-aq2:1","description":"Device Manufacturer","format":"string","access":["read"]},{"iid":2,"type":"urn:miot-spec-v2:property:model:00000002:lumi-aq2:1","description":"Device Model","format":"string","access":["read"]},{"iid":3,"type":"urn:miot-spec-v2:property:serial-number:00000003:lumi-aq2:1","description":"Device Serial Number","format":"string","access":["read"]},{"iid":4,"type":"urn:miot-spec-v2:property:firmware-revision:00000005:lumi-aq2:1","description":"Current Firmware Version","format":"string","access":["read"]}]},{"iid":2,"type":"urn:miot-spec-v2:service:magnet-sensor:00007827:lumi-aq2:1","description":"Magnet Sensor","properties":[{"iid":1,"type":"urn:miot-spec-v2:property:contact-state:0000007C:lumi-aq2:1","description":"Contact State","format":"bool","access":["read","notify"]}]}]}
+```
+
+</details>

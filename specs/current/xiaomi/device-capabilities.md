@@ -45,9 +45,15 @@ Pages use `<device-type-id>-<name>.md`, such as `0000A004-air-conditioner.md`. B
 | `0000A021` | [Remote control and wireless button](0000A021-remote-control.md) | Candidate event-driven button mapping. |
 | `0000A038` | [Lock](0000A038-lock.md) | Candidate state and authorized command mapping. |
 
+## Source evidence for model profiles
+
+Each documented model revision must include the complete JSON response body from the public `/instance` endpoint in its device-type Markdown page. Include the model name, full instance URN, direct endpoint URL, and UTC retrieval date. Place the response in a fenced `json` block under **Raw instance responses** and link to it from the model profile. Use the exact URN from the profile as the `type` query parameter.
+
+Check that the response's top-level `type` equals the full URN. Use the captured `services`, `properties`, `actions`, and `events` to verify the identifiers and metadata in the profile. For enum values, check the exact `value` and `description` pairs in the property's `value-list`. Save each documented revision's response separately.
+
 ## New model verification
 
-1. Record the public model and full URN. For each function, record service type, `siid`, property name and `piid` or the relevant action/event identifier, access, format, unit, legal values and exact ranges.
+1. Record the public model and full URN, and add its response under **Raw instance responses**. For each function, record service type, `siid`, property name and `piid` or the relevant action/event identifier, access, format, unit, legal values and exact ranges.
 2. With the owner's selected device, verify a cold read and a second read after changing the state through Xiaomi Home. Exercise enum members and the range endpoints. Capture sanitized outcomes separately from inventory presence.
 3. Write one allowed value with a matching acknowledgement and read it back. Check read-only or unsupported controls, malformed inputs, missing rows and rejected writes. For split devices, confirm sibling channels remain independent.
 4. Compare grouping, metadata and encoding against the HomeKit reference, then add a synthetic fixture with distinct provider IDs and enum values. Record fixture, independent HomeKit controller and physical-device results separately. [HomeKit validation checklist](../homekit/device-capabilities.md#integration-validation) · [Signed-session fixture](../../../src/xiaomi/inventory_routes/tests/mvp.rs)
