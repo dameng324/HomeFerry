@@ -1,4 +1,4 @@
-name: Docker Hub release
+name: GHCR release
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: docker-hub-release
+  group: ghcr-release
   cancel-in-progress: false
 
 jobs:
@@ -18,9 +18,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
-      id-token: write
-    env:
-      DOCKERHUB_ORGANIZATION: ${{ vars.DOCKERHUB_ORGANIZATION }}
+      packages: write
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -62,26 +60,25 @@ jobs:
           for asset in / /ui-assets/app.js /ui-assets/app.css; do
             docker exec "$container" curl -fsS --max-time 2 --output /dev/null "http://127.0.0.1:8080$asset"
           done
-      - name: Check Docker Hub OIDC configuration
+      - name: Sign in to GitHub Container Registry
         env:
-          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
-        run: |
-          if [[ ! "$DOCKERHUB_ORGANIZATION" =~ ^[a-z0-9][a-z0-9_-]*$ || -z "$DOCKERHUB_OIDC_CONNECTIONID" ]]; then
-            echo '::error::Set DOCKERHUB_ORGANIZATION and DOCKERHUB_OIDC_CONNECTIONID for a Docker Hub organization with Image Push access to homeferry.'
-            exit 1
-          fi
-      - name: Sign in to Docker Hub with OIDC
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        env:
-          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
-        with:
-          registry: docker.io
-          username: ${{ vars.DOCKERHUB_ORGANIZATION }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Publish version and latest tags
         run: |
-          image="docker.io/$DOCKERHUB_ORGANIZATION/homeferry"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
           for tag in "$GITHUB_REF_NAME" latest; do
             docker tag "homeferry-release:$GITHUB_REF_NAME" "$image:$tag"
             docker push "$image:$tag"
           done
-          printf 'Published `%s:%s` and `%s:latest`.\n' "$image" "$GITHUB_REF_NAME" "$image" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify published image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker pull --platform linux/amd64 "$image:$GITHUB_REF_NAME"
+          version_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:$GITHUB_REF_NAME")
+          latest_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:latest")
+          test "$version_digest" = "$latest_digest"
+          printf 'Verified `%s:%s` and `%s:latest` at `%s`.\n' "$image" "$GITHUB_REF_NAME" "$image" "$version_digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Sign out of GitHub Container Registry
+        if: always()
+        run: docker logout ghcr.io

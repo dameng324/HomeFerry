@@ -3,7 +3,7 @@
 
 <p align="center">
   <a href="https://github.com/dameng324/HomeFerry/actions/workflows/rust.yml"><img alt="Windows and Linux CI" src="https://github.com/dameng324/HomeFerry/actions/workflows/rust.yml/badge.svg"></a>
-  <a href="https://github.com/dameng324/HomeFerry/actions/workflows/docker-hub.yml"><img alt="Docker Hub release workflow" src="https://github.com/dameng324/HomeFerry/actions/workflows/docker-hub.yml/badge.svg"></a>
+  <a href="https://github.com/dameng324/HomeFerry/actions/workflows/ghcr.yml"><img alt="GHCR release workflow" src="https://github.com/dameng324/HomeFerry/actions/workflows/ghcr.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-137a6e"></a>
 </p>
 
@@ -40,7 +40,7 @@ Open `http://127.0.0.1:8080/`, choose **Connections**, and scan the Xiaomi QR co
 
 ### Linux with Docker Compose
 
-The Compose file uses host networking for HomeKit discovery and binds the management service to loopback. Set up `data/config/hap.json`, `data/config/hap-code` and `data/state` before starting it. Use the deployment guide for configuration, image pulls and trusted SSH access. [Docker deployment](specs/current/deployment.md)
+The Compose file uses host networking for HomeKit discovery and binds the management service to loopback. Set up `data/config/hap.json`, `data/config/hap-code` and `data/state` before starting it. The release image is `ghcr.io/dameng324/homeferry`. Follow the deployment guide to pull a versioned image. To build directly from this checkout, run the commands below. [Docker deployment](specs/current/deployment.md)
 
 ```sh
 export HOMEFERRY_UID=$(id -u) HOMEFERRY_GID=$(id -g)
@@ -73,6 +73,6 @@ cargo test --locked --workspace
 cargo build --locked --release
 ```
 
-See the specs and acceptance checklist for live device and controller verification. Git version tags trigger the Linux image workflow. [Specs](specs/current/overview.md) · [Acceptance checklist](docs/mvp-testing.md) · [Docker Hub releases](specs/current/deployment.md#docker-hub-releases)
+See the specs and acceptance checklist for live device and controller verification. Git version tags trigger the Linux image workflow. [Specs](specs/current/overview.md) · [Acceptance checklist](docs/mvp-testing.md) · [Container releases](specs/current/deployment.md#container-releases)
 
 HomeFerry is released under the [MIT license](LICENSE).
