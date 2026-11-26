@@ -62,23 +62,32 @@ fn provider_property(
         .devices
         .iter()
         .find(|device| device.id == property.did)?;
+    let (did, channel) = relay_route(snapshot, device)?;
+    if channel.is_some_and(|channel| property.siid != channel || property.piid != 1) {
+        return None;
+    }
+    Some(miot::Property {
+        did: did.into(),
+        ..property.clone()
+    })
+}
+
+pub(super) fn relay_route<'a>(
+    snapshot: &inventory::Snapshot,
+    device: &'a inventory::Device,
+) -> Option<(&'a str, Option<u16>)> {
     let Some((parent, channel)) = split_channel(&device.id, device.model.as_deref()) else {
-        return Some(property.clone());
+        return Some((&device.id, None));
     };
-    if property.siid != channel
-        || property.piid != 1
-        || !snapshot.devices.iter().any(|physical| {
+    snapshot
+        .devices
+        .iter()
+        .any(|physical| {
             physical.id == parent
                 && physical.model == device.model
                 && physical.spec_type == device.spec_type
         })
-    {
-        return None;
-    }
-    Some(miot::Property {
-        did: parent.into(),
-        ..property.clone()
-    })
+        .then_some((parent, Some(channel)))
 }
 
 fn selection(inner: &Inner, scope: &str) -> Result<BTreeSet<String>, StatusCode> {

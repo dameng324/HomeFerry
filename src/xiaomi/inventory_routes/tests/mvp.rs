@@ -41,6 +41,7 @@ struct Provider {
     light_brightness: AtomicU8,
     light_kelvin: AtomicUsize,
     relay_s3: AtomicBool,
+    relay_mode: AtomicU8,
     writes: AtomicUsize,
     reject_writes: AtomicBool,
     offline: AtomicBool,
@@ -57,13 +58,18 @@ async fn spec(
     Query(params): Query<BTreeMap<String, String>>,
 ) -> Json<Value> {
     assert!(headers.get(header::AUTHORIZATION).is_none());
+    assert!(headers.get(header::COOKIE).is_none());
     assert!(headers.get("x-client-appid").is_none());
     let ty = &params["type"];
     if ty == RELAY_SPEC {
-        let property = json!({"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]});
+        let properties = json!([
+            {"iid":1,"type":"urn:miot-spec-v2:property:on:0","format":"bool","access":["read","write"]},
+            {"iid":2,"type":"urn:miot-spec-v2:property:name:0","format":"string","access":["read"]},
+            {"iid":3,"type":"urn:miot-spec-v2:property:mode:0","format":"uint8","access":["read","write"],"value-list":[{"value":0,"description":"Wired"},{"value":1,"description":"Wireless"}]}
+        ]);
         return Json(json!({"type":ty,"services":[
-            {"iid":2,"type":"urn:miot-spec-v2:service:switch:0","properties":[property]},
-            {"iid":3,"type":"urn:miot-spec-v2:service:switch:0","properties":[property]}
+            {"iid":3,"type":"urn:miot-spec-v2:service:switch:0","properties":properties},
+            {"iid":2,"type":"urn:miot-spec-v2:service:switch:0","properties":properties}
         ]}));
     }
     let kind = KINDS.iter().find(|&&kind| urn(kind) == *ty).unwrap();
@@ -157,6 +163,9 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                             ("light", 2, 4) => (0, json!(state.light_kelvin.load(SeqCst))),
                             ("fixture-relay", 2, 1) => (0, json!(true)),
                             ("fixture-relay", 3, 1) => (0, json!(state.relay_s3.load(SeqCst))),
+                            ("fixture-relay", 2 | 3, 2) => (0, json!(format!("Relay {siid}"))),
+                            ("fixture-relay", 2, 3) => (0, json!(0)),
+                            ("fixture-relay", 3, 3) => (0, json!(state.relay_mode.load(SeqCst))),
                             _ => panic!("unexpected property read"),
                         };
                         json!({"did":did,"siid":siid,"piid":piid,"code":code,"value":value})
@@ -232,6 +241,12 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
                 }
                 ("fixture-relay", 1) => {
                     state.relay_s3.store(value.as_bool().unwrap(), SeqCst);
+                    0
+                }
+                ("fixture-relay", 3) => {
+                    state
+                        .relay_mode
+                        .store(value.as_u64().unwrap().try_into().unwrap(), SeqCst);
                     0
                 }
                 _ => panic!("unexpected property write"),
@@ -680,6 +695,80 @@ async fn verify_controls(
     );
     assert!(cloud.relay_s3.load(SeqCst));
     (target, set_mode)
+}
+
+async fn switch_request(app: &Router, path: &str, origin: &str, body: Value) -> Response {
+    app.clone()
+        .oneshot(
+            Request::post(format!("/api/miot/switches/{path}"))
+                .header(header::HOST, HOST)
+                .header(header::ORIGIN, origin)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+async fn switch_json(response: Response) -> Value {
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn dashboard_controls_switch_channels_without_homekit_selection() {
+    tokio::time::timeout(Duration::from_secs(12), async {
+        let cloud = Arc::new(Provider::default());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let fake = Router::new().route("/spec", get(spec)).fallback(post(provider)).with_state(cloud.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
+        let tmp = tempfile::tempdir().unwrap();
+        let manage = fixture_management(&root, &tmp.path().join("state"), Duration::from_secs(3));
+        let app = &manage.router;
+        assert_eq!(switch_request(app, "state", ORIGIN, json!({"id":"switch"})).await.status(), StatusCode::UNAUTHORIZED);
+        seed(&manage).await;
+        assert_eq!(call(app, "POST", REFRESH).await.status(), StatusCode::NO_CONTENT);
+        let ids = json!({"ids":["switch","fixture-relay","fixture-relay.s2","fixture-relay.s3","light","unknown","switch"]});
+        let cards = switch_json(switch_request(app, "power", ORIGIN, ids.clone()).await).await;
+        assert_eq!(cards, json!([
+            {"id":"switch","primary":2,"channels":1,"on":false},
+            {"id":"fixture-relay","primary":2,"channels":2,"on":true},
+            {"id":"fixture-relay.s2","primary":2,"channels":1,"on":true},
+            {"id":"fixture-relay.s3","primary":3,"channels":1,"on":false}
+        ]));
+        let combined = switch_json(switch_request(app, "state", ORIGIN, json!({"id":"fixture-relay"})).await).await;
+        assert_eq!(combined["channels"][0]["label"], "Relay 2");
+        assert_eq!(combined["channels"][1]["mode"]["choices"][1]["value"], 1);
+        let power = json!({"id":"fixture-relay.s3","siid":3,"field":"power","value":true});
+        assert_eq!(switch_request(app, "write", "http://elsewhere.invalid", power.clone()).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(switch_request(app, "write", ORIGIN, json!({"id":"fixture-relay.s3","siid":2,"field":"power","value":false})).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(switch_request(app, "write", ORIGIN, json!({"id":"fixture-relay.s3","siid":3,"field":"mode","value":13})).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(!cloud.relay_s3.load(SeqCst));
+        assert_eq!(switch_request(app, "write", ORIGIN, power).await.status(), StatusCode::NO_CONTENT);
+        assert_eq!(switch_request(app, "write", ORIGIN, json!({"id":"fixture-relay.s3","siid":3,"field":"mode","value":1})).await.status(), StatusCode::NO_CONTENT);
+        let status = switch_json(switch_request(app, "state", ORIGIN, json!({"id":"fixture-relay.s3"})).await).await;
+        assert_eq!(status["channels"].as_array().unwrap().len(), 1);
+        assert_eq!(status["channels"][0]["on"], true);
+        assert_eq!(status["channels"][0]["mode"]["value"], 1);
+        cloud.reject_writes.store(true, SeqCst);
+        assert_eq!(switch_request(app, "write", ORIGIN, json!({"id":"switch","siid":2,"field":"power","value":true})).await.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(cloud.writes.load(SeqCst), 1);
+        assert!(!cloud.switch.load(SeqCst));
+        cloud.reject_writes.store(false, SeqCst);
+        let ordinary = json!({"id":"switch","siid":2,"field":"power","value":true});
+        assert_eq!(switch_request(app, "write", ORIGIN, ordinary).await.status(), StatusCode::NO_CONTENT);
+        let status = switch_json(switch_request(app, "state", ORIGIN, json!({"id":"switch"})).await).await;
+        assert_eq!(status["channels"][0]["on"], true);
+        cloud.offline.store(true, SeqCst);
+        let cards = switch_json(switch_request(app, "power", ORIGIN, ids).await).await;
+        assert!(cards[0]["on"].is_null());
+        assert_eq!(cards[3]["on"], true);
+        server.abort();
+    }).await.unwrap();
 }
 
 #[tokio::test]

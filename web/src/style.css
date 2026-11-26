@@ -102,7 +102,31 @@ select { padding: .47rem; border: 1px solid #cbdadf; border-radius: 8px; min-hei
 .device-room > :is(h2, h3) { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .7rem .85rem; font-size: .9rem; border-bottom: 1px solid var(--edge); }
 .room-count { white-space: nowrap; font-weight: 500; color: var(--muted); font-size: .74rem; }
 .device-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: .7rem; padding: .75rem; }
-.device-card { display: flex; flex-direction: column; gap: .65rem; min-width: 0; border: 1px solid var(--edge); border-radius: 9px; padding: .8rem; background: white; }
+.device-card { position: relative; display: flex; flex-direction: column; gap: .65rem; min-width: 0; border: 1px solid var(--edge); border-radius: 9px; padding: .8rem; background: white; }
+.device-card-trigger { position: absolute; z-index: 1; inset: 0; border-radius: inherit; }
+.device-card-trigger:hover { box-shadow: inset 0 0 0 1px var(--teal); }
+.device-card-footer button, .device-card-power button { position: relative; z-index: 2; }
+.device-card-power { display: flex; align-items: center; gap: .5rem; }
+.device-card-power small { color: var(--muted); font-size: .75rem; }
+.power-control { display: inline-flex; align-items: center; gap: .38rem; min-height: 34px; padding: .2rem .28rem; font-size: .8rem; white-space: nowrap; }
+.power-track { display: inline-flex; align-items: center; width: 30px; height: 18px; padding: 2px; border-radius: 12px; background: #697c82; }
+.power-track[data-on="true"] { background: #087c6e; justify-content: flex-end; }
+.power-track span { display: block; width: 14px; height: 14px; border-radius: 50%; background: white; }
+.device-dialog { margin: auto; width: min(520px, calc(100% - 2rem)); max-height: min(85vh, 720px); padding: 0; overflow: auto; border: 1px solid var(--edge); border-radius: 14px; background: white; color: inherit; box-shadow: 0 20px 60px #153e422e; }
+.device-dialog::backdrop { background: #142c38a3; }
+.device-dialog-heading, .device-dialog-footer { padding: .9rem 1rem; display: flex; align-items: flex-start; gap: .75rem; }
+.device-dialog-heading { border-bottom: 1px solid var(--edge); }
+.device-dialog-heading h2 { font-size: 1.12rem; overflow-wrap: anywhere; }
+.device-dialog-heading p { color: var(--muted); font-size: .78rem; }
+.device-dialog-heading .icon-button { width: 34px; height: 34px; font-size: 1.35rem; }
+.device-dialog-body { display: grid; gap: .75rem; padding: 1rem; }
+.device-dialog-footer { border-top: 1px solid var(--edge); justify-content: flex-end; }
+.device-channel { border: 1px solid var(--edge); padding: .68rem .75rem; border-radius: 9px; display: grid; gap: .55rem; }
+.device-channel-heading, .device-channel-mode { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
+.device-channel h3 { font-size: .95rem; overflow-wrap: anywhere; }
+.device-channel-mode { font-size: .84rem; }
+.device-channel-mode select { max-width: 68%; }
+.device-control-error { color: #833c15; }
 .device-card[data-published="true"] { border-color: #aad7c7; }
 .device-card-heading, .device-card-footer { display: flex; justify-content: space-between; align-items: center; gap: .4rem; flex-wrap: wrap; }
 .device-card-heading .tile { width: 34px; height: 34px; }

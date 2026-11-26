@@ -49,6 +49,22 @@ export interface Selection {
   limit: number;
 }
 
+export interface SwitchPower {
+  id: string;
+  primary: number | null;
+  channels: number;
+  on: boolean | null;
+}
+
+export interface SwitchChannel {
+  siid: number;
+  label: string | null;
+  on: boolean | null;
+  mode: { writable: boolean; choices: { value: number; name: string }[]; value: number | null } | null;
+}
+
+export type SwitchValue = { field: 'power'; value: boolean } | { field: 'mode'; value: number };
+
 export class HttpError extends Error {
   constructor(readonly status: number, readonly requestId: string | null) { super(`HTTP ${status}`); }
 }
@@ -57,6 +73,12 @@ async function request(path: string, init?: RequestInit) {
   const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init });
   if (!response.ok) throw new HttpError(response.status, response.headers.get('X-HomeFerry-Request-Id'));
   return response;
+}
+
+function postJson(path: string, body: unknown, signal?: AbortSignal) {
+  return request(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  });
 }
 
 export const api = {
@@ -69,6 +91,12 @@ export const api = {
   account: (): Promise<{ status: AccountStatus }> => request('/api/miot/auth/status').then(r => r.json()),
   inventory: (): Promise<Inventory> => request('/api/miot/inventory').then(r => r.json()),
   selection: (): Promise<Selection> => request('/api/miot/inventory/selection').then(r => r.json()),
+  switchPower: (ids: string[], signal?: AbortSignal): Promise<SwitchPower[]> =>
+    postJson('/api/miot/switches/power', { ids }, signal).then(r => r.json()),
+  switchState: (id: string, signal?: AbortSignal): Promise<{ channels: SwitchChannel[] }> =>
+    postJson('/api/miot/switches/state', { id }, signal).then(r => r.json()),
+  writeSwitch: (id: string, siid: number, command: SwitchValue) =>
+    postJson('/api/miot/switches/write', { id, siid, ...command }),
   refreshInventory: () => request('/api/miot/inventory/refresh', { method: 'POST' }),
   beginQr: (region: Region) => request('/api/miot/auth/qr/start', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ region }),

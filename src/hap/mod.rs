@@ -212,10 +212,9 @@ pub(crate) async fn start(
     let remote = if settings.live {
         let devices = devices
             .ok_or_else(|| io::Error::other("live HAP requires Xiaomi inventory settings"))?;
-        let spec_url = settings.spec_url.unwrap_or_else(|| {
-            url::Url::parse("https://miot-spec.org/miot-spec-v2/instance")
-                .expect("constant spec URL")
-        });
+        let spec_url = settings
+            .spec_url
+            .unwrap_or_else(|| url::Url::parse(crate::miot::SPEC_URL).expect("constant spec URL"));
         if (spec_url.scheme() != "https"
             && !(cfg!(test)
                 && spec_url.scheme() == "http"

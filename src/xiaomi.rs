@@ -25,6 +25,7 @@ use crate::{inventory, mi_account, private};
 mod devices;
 mod inventory_routes;
 mod qr;
+mod switch_routes;
 pub(crate) use devices::{Devices, ReadError};
 
 const BASE: &str = "/api/miot/auth";
@@ -41,6 +42,7 @@ struct Inner {
     account: Mutex<Account>,
     operation: Arc<Mutex<()>>,
     cloud: inventory::Cloud,
+    switches: switch_routes::Catalog,
 }
 
 #[derive(Default)]
@@ -108,6 +110,7 @@ fn assemble(
     let origin = format!("http://{authority}");
     let inner = Arc::new(Inner {
         qr_api,
+        switches: switch_routes::Catalog::new(cloud.switch_spec_endpoint()),
         cloud,
         authority,
         origin,
@@ -132,6 +135,7 @@ fn assemble(
         .merge(qr::router())
         .merge(inventory_routes::router())
         .merge(devices::router())
+        .merge(switch_routes::router())
         .route_layer(middleware::from_fn_with_state(inner.clone(), protect))
         .with_state(inner.clone());
     Ok(Management {

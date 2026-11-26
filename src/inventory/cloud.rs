@@ -43,6 +43,16 @@ impl Cloud {
         }
     }
 
+    pub(crate) fn switch_spec_endpoint(&self) -> url::Url {
+        #[cfg(test)]
+        if let Some(url) = &self.fixture {
+            return url.join("/spec").expect("fixture spec path");
+        }
+        crate::miot::SPEC_URL
+            .parse()
+            .expect("public MIoT instance URL")
+    }
+
     fn request<'a>(&'a self, client: &'a Client, session: &'a Session) -> Request<'a> {
         #[allow(unused_mut)]
         let mut origin = session.region.origin();

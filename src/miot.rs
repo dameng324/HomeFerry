@@ -4,10 +4,13 @@ use url::Url;
 
 mod controls;
 mod light;
+mod switches;
 pub(crate) use controls::ControlGroup;
 pub(crate) use light::LightLevel;
+pub(crate) use switches::{SwitchChannel, SwitchMode, is_switch, switch_channels};
 
 pub(crate) const MAX_SELECTION: usize = 24;
+pub(crate) const SPEC_URL: &str = "https://miot-spec.org/miot-spec-v2/instance";
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 pub(crate) struct Property {
@@ -137,6 +140,10 @@ pub(crate) async fn spec(
     endpoint: &Url,
     urn: &str,
 ) -> Result<Profile, ()> {
+    parse(&spec_body(client, endpoint, urn).await?, urn)
+}
+
+async fn spec_body(client: &reqwest::Client, endpoint: &Url, urn: &str) -> Result<Vec<u8>, ()> {
     if !valid_urn(urn) {
         return Err(());
     }
@@ -155,7 +162,7 @@ pub(crate) async fn spec(
         }
         body.extend_from_slice(&chunk);
     }
-    parse(&body, urn)
+    Ok(body)
 }
 
 fn parse(body: &[u8], urn: &str) -> Result<Profile, ()> {

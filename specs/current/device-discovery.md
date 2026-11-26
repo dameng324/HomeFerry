@@ -1,6 +1,6 @@
 # Read-only Xiaomi Device Discovery
 
-HomeFerry can display the homes, rooms, and devices visible to one Xiaomi account and region. After approving [QR sign-in](authentication.md), open **Devices** and click **Refresh inventory**. Inventory refresh reads device metadata. The [live bridge](xiaomi-homekit.md) uses the resulting snapshot to publish and control supported devices.
+HomeFerry can display the homes, rooms, and devices visible to one Xiaomi account and region. After approving [QR sign-in](authentication.md), open **Devices** and click **Refresh inventory**. Inventory refresh reads device metadata. The [Devices page](dashboard.md#switch-controls) uses the snapshot to resolve and control switch channels. The [live bridge](xiaomi-homekit.md) uses the same snapshot to publish and control supported devices.
 
 ## API and snapshot behavior
 
