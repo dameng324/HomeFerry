@@ -9,7 +9,7 @@
 | Motor | `(2,1)` | Write-only `uint8`. `0` Pause, `1` Up, `2` Down. |
 | Light | `(3,1)` | Readable and writable Boolean. |
 
-The dashboard supplies upward, downward and pause commands and a light toggle. HomeKit publishes WindowCovering and Lightbulb under one accessory. WindowCovering accepts `100` for up and `0` for down. Its Hold Position characteristic sends pause. Position values report the most recently acknowledged endpoint command from either controller. The bridge uses `50` at startup and after pause to represent an unknown position. `PositionState` uses stopped as an untracked-motion placeholder. Motion and position require physical verification.
+The dashboard supplies upward, downward and pause commands and a light toggle. HomeKit publishes separate WindowCovering and Lightbulb accessories. The lift keeps the original accessory identity. The light has its own identity and default name ending in `灯`. WindowCovering accepts `100` for up and `0` for down. Its Hold Position characteristic sends pause. Position values report the most recently acknowledged endpoint command from either controller. The bridge uses `50` at startup and after pause to represent an unknown position. `PositionState` uses stopped as an untracked-motion placeholder. Motion and position require physical verification.
 
 ## Raw instance response
 

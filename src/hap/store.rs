@@ -1,5 +1,6 @@
 use std::{
-    collections::BTreeMap,
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
     io,
     path::Path,
     sync::{Arc, Mutex, RwLock},
@@ -175,15 +176,15 @@ impl Store {
         self.edit(move |state| {
             let mut layout = BTreeMap::new();
             for device in devices {
-                let key = &device.key;
-                let aid = if let Some(aid) = state.allocations.get(key) {
+                let key = allocation_key(&device);
+                let aid = if let Some(aid) = state.allocations.get(key.as_ref()) {
                     *aid
                 } else {
                     if state.allocations.len() >= 4096 {
                         return Err(StoreError::Full);
                     }
                     let aid = 4 + state.allocations.len() as u64;
-                    state.allocations.insert(key.clone(), aid);
+                    state.allocations.insert(key.into_owned(), aid);
                     aid
                 };
                 layout.insert(aid, device);
@@ -295,19 +296,31 @@ impl Store {
     }
 }
 
+pub(super) fn allocation_key(device: &Mapped) -> Cow<'_, str> {
+    if device.airer_light {
+        Cow::Owned(format!("airer-light/{}", device.key))
+    } else {
+        Cow::Borrowed(&device.key)
+    }
+}
+
 fn valid(state: &DiskState) -> bool {
     state.revision != 0
         && state.allocations.len() <= 4096
-        && state
-            .allocations
-            .values()
-            .copied()
-            .collect::<std::collections::BTreeSet<_>>()
+        && state.allocations.values().copied().collect::<BTreeSet<_>>()
             == (4..4 + state.allocations.len() as u64).collect()
-        && state.layout.len() <= crate::miot::MAX_SELECTION
+        && state.layout.len() <= 2 * crate::miot::MAX_SELECTION
+        && state
+            .layout
+            .values()
+            .map(|device| &device.key)
+            .collect::<BTreeSet<_>>()
+            .len()
+            <= crate::miot::MAX_SELECTION
         && (state.catalog_link.is_some() || state.layout.is_empty())
         && state.layout.iter().all(|(aid, device)| {
-            state.allocations.get(&device.key) == Some(aid) && device.capabilities.len() <= 12
+            state.allocations.get(allocation_key(device).as_ref()) == Some(aid)
+                && device.capabilities.len() <= 12
         })
         && state.peers.len() <= MAX_PEERS
         && (state.peers.is_empty() || state.peers.values().any(|p| p.admin))

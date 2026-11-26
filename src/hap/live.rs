@@ -11,7 +11,7 @@ use url::Url;
 
 use super::{
     model::{Change, Graph, information},
-    store::Store,
+    store::{Store, allocation_key},
 };
 use crate::{
     miot::{self, Capability, Kind, Mapped, Profile, Role},
@@ -112,12 +112,16 @@ impl Live {
     }
 
     pub(super) fn published_devices(&self) -> Vec<String> {
+        let mut published = BTreeSet::new();
         self.state
             .read()
             .expect("HAP graph lock")
             .layout
             .values()
-            .filter_map(|device| device.key.split_once('/').map(|(_, id)| id.to_owned()))
+            .filter_map(|device| {
+                let (_, id) = device.key.split_once('/')?;
+                published.insert(id.to_owned()).then(|| id.to_owned())
+            })
             .collect()
     }
 
@@ -459,7 +463,7 @@ impl Live {
                         .filter(|ch| !ch.is_control())
                         .take(100)
                         .collect::<String>();
-                    mapped.push(Mapped {
+                    let mut accessory = Mapped {
                         key: device.key,
                         urn: device.urn,
                         name: if name.trim().is_empty() {
@@ -469,7 +473,12 @@ impl Live {
                         },
                         capabilities: profile.capabilities,
                         controls: profile.controls,
-                    });
+                        airer_light: false,
+                    };
+                    if let Some(light) = split_airer_light(&mut accessory) {
+                        mapped.push(light);
+                    }
+                    mapped.push(accessory);
                 }
             }
             if !resolving && self.devices.link().await == link {
@@ -548,10 +557,18 @@ impl Live {
         link: Option<[u8; 16]>,
         previous: &mut Option<[u8; 32]>,
     ) {
-        devices.sort_by(|a, b| a.key.cmp(&b.key));
+        devices.sort_by(|a, b| (&a.key, a.airer_light).cmp(&(&b.key, b.airer_light)));
         let shape: Vec<_> = devices
             .iter()
-            .map(|d| (&d.key, &d.name, &d.urn, &d.capabilities, &d.controls))
+            .map(|d| {
+                (
+                    allocation_key(d),
+                    &d.name,
+                    &d.urn,
+                    &d.capabilities,
+                    &d.controls,
+                )
+            })
             .collect();
         let Ok(bytes) = serde_json::to_vec(&(link, shape)) else {
             return;
@@ -755,6 +772,29 @@ fn limit_capabilities(capabilities: &mut Vec<Capability>, group: &mut Option<mio
     {
         *group = None;
     }
+}
+
+pub(super) fn split_airer_light(device: &mut Mapped) -> Option<Mapped> {
+    if !matches!(device.controls, Some(miot::ControlGroup::Airer { .. })) {
+        return None;
+    }
+    let (lights, other) = std::mem::take(&mut device.capabilities)
+        .into_iter()
+        .partition::<Vec<_>, _>(|capability| capability.kind == Kind::Light);
+    device.capabilities = other;
+    if lights.is_empty() {
+        return None;
+    }
+    let suffix = " 灯";
+    let end = device.name.floor_char_boundary(64 - suffix.len());
+    Some(Mapped {
+        name: format!("{}{suffix}", &device.name[..end]),
+        key: device.key.clone(),
+        urn: device.urn.clone(),
+        capabilities: lights,
+        controls: None,
+        airer_light: true,
+    })
 }
 
 fn airer_motor(device: &Mapped) -> Option<&miot::Property> {

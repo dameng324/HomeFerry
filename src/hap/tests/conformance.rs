@@ -314,6 +314,7 @@ async fn allocations_survive_rename_removal_reorder_and_restart() {
         urn: "urn:miot-spec-v2:device:switch:0:fixture:1".into(),
         capabilities: Vec::new(),
         controls: None,
+        airer_light: false,
     };
     let a = || device("a-first", "Shared name");
     let b = || device("a-second", "Shared name");
@@ -356,6 +357,97 @@ async fn allocations_survive_rename_removal_reorder_and_restart() {
     assert_eq!(restored["a-first"], initial["a-first"]);
     assert_eq!(restored["a-second"], initial["a-second"]);
     assert!(initial.values().all(|&aid| aid != restored["a-third"]));
+}
+
+#[tokio::test]
+async fn separating_an_existing_airer_preserves_lift_and_persists_light_identity() {
+    use crate::miot::{Capability, ControlGroup, Kind, Property, Role};
+    let temp = tempfile::tempdir().unwrap();
+    let directory = temp.path().join("state");
+    let controller = ControllerKeypair::generate(ADMIN_ID.into());
+    let link = Some([1; 16]);
+    let property = |siid| Property {
+        did: "fixture-airer".into(),
+        siid,
+        piid: 1,
+    };
+    let mut airer = Mapped {
+        key: "fixture-account/fixture-airer".into(),
+        name: "Airer".into(),
+        urn: "urn:miot-spec-v2:device:airer:0000A00D:mrbond-m1super:1".into(),
+        capabilities: vec![Capability {
+            kind: Kind::Light,
+            role: Role::Power,
+            property: property(3),
+            writable: true,
+            level: None,
+        }],
+        controls: Some(ControlGroup::Airer {
+            motor: property(2),
+            commands: [1, 2, 0],
+        }),
+        airer_light: false,
+    };
+    let other_devices = (1..crate::miot::MAX_SELECTION)
+        .map(|index| Mapped {
+            key: format!("fixture-account/switch-{index}"),
+            name: format!("Switch {index}"),
+            urn: "urn:miot-spec-v2:device:switch:0:fixture:1".into(),
+            capabilities: Vec::new(),
+            controls: None,
+            airer_light: false,
+        })
+        .collect::<Vec<_>>();
+    let original_store = Arc::new(Store::open(&directory, topology()).unwrap());
+    original_store
+        .add_first(ADMIN_ID.into(), controller.ltpk())
+        .await
+        .unwrap();
+    let original_bridge_id = original_store.id.clone();
+    let combined_aid = *original_store
+        .catalog(vec![airer.clone()], link, [1; 32])
+        .await
+        .unwrap()
+        .keys()
+        .next()
+        .unwrap();
+    let original_revision = original_store.revision();
+    drop(original_store);
+
+    let light = live::split_airer_light(&mut airer).unwrap();
+    assert_eq!(light.key, airer.key);
+    assert_eq!(light.capabilities[0].property, property(3));
+    assert!(light.controls.is_none());
+    assert!(airer.capabilities.is_empty());
+    let store = Arc::new(Store::open(&directory, topology()).unwrap());
+    let layout = store
+        .catalog(
+            [light, airer].into_iter().chain(other_devices).collect(),
+            link,
+            [2; 32],
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        layout[&combined_aid].controls,
+        Some(ControlGroup::Airer { .. })
+    ));
+    let light_aid = *layout
+        .iter()
+        .find(|(_, device)| device.airer_light)
+        .unwrap()
+        .0;
+    assert_ne!(light_aid, combined_aid);
+    assert_eq!(store.revision(), original_revision + 1);
+    drop(store);
+
+    let reopened = Store::open(&directory, topology()).unwrap();
+    let (restored, _) = reopened.saved_catalog(link);
+    assert_eq!(restored.len(), crate::miot::MAX_SELECTION + 1);
+    assert!(restored[&light_aid].airer_light);
+    assert_eq!(restored[&combined_aid].name, "Airer");
+    assert_eq!(reopened.id, original_bridge_id);
+    assert!(reopened.paired());
 }
 
 #[tokio::test]

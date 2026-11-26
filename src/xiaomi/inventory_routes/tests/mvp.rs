@@ -1165,25 +1165,39 @@ async fn compound_device_lights_and_airer_covering_use_distinct_properties() {
         for id in ["airer", "bath-heater"] { choose(app, id, true).await; }
         let config = json!({"live":true,"port":0,"spec_url":format!("{root}/spec")}).to_string();
         let (bridge, address) = launch(&config, &dir, manage.devices.clone()).await;
-        while bridge.status_reader().status().map(|status| serde_json::to_value(status).unwrap()["accessories"].clone()) != Some(json!(2)) {
+        let published = loop {
+            let status = bridge.status_reader().status().map(|status| serde_json::to_value(status).unwrap());
+            if let Some(status) = status && status["accessories"] == 3 {
+                break status;
+            }
             tokio::time::sleep(Duration::from_millis(80)).await;
-        }
+        };
+        assert_eq!(published["published_devices"], json!(["airer", "bath-heater"]));
         let controller = ControllerKeypair::generate("compound-controller".into());
         let (_, session) = hap_pairing::pair(HapConnection::connect(address).await.unwrap(), PIN, &controller).await.unwrap();
-        let graph = topology(&session, 3).await;
+        let graph = topology(&session, 4).await;
         use CharacteristicType as C;
         let cover = |ty| characteristic(&graph, ServiceType::WindowCovering, ty);
         let current = cover(C::CurrentPosition);
         let target = cover(C::TargetPosition);
         let pause = cover(C::HoldPosition);
         let rack = graph.iter().find(|a| a.aid == target.0).unwrap();
-        let bath = graph.iter().find(|a| a.aid != 1 && a.aid != target.0).unwrap();
-        assert_eq!(rack.services.len(), 3);
+        let named_accessory = |label: &str| graph.iter().find(|a| {
+            a.services.iter().any(|service| service.service_type == ServiceType::AccessoryInformation
+                && service.characteristics.iter().any(|item| item.char_type == C::Name
+                    && matches!(&item.value, Some(hap_model::CharValue::Str(name)) if name == label)))
+        }).unwrap();
+        let bath = named_accessory("bath-heater");
+        let light = named_accessory("airer 灯");
+        assert_eq!(rack.services.len(), 2);
+        assert_eq!(light.services.len(), 2);
+        assert_ne!(light.aid, rack.aid);
         assert_eq!(bath.services.len(), 2);
         assert!(bath.services.iter().any(|service| service.service_type == ServiceType::LightBulb));
-        let rack_light = characteristic(std::slice::from_ref(rack), ServiceType::LightBulb, C::On);
+        let rack_light = characteristic(std::slice::from_ref(light), ServiceType::LightBulb, C::On);
         assert_eq!(command(&session, rack_light, json!(true)).await, 0);
         assert!(cloud.airer_light.load(SeqCst));
+        assert!(cloud.lift_writes.lock().unwrap().is_empty());
         assert_eq!(command(&session, target, json!(25)).await, -70410);
         assert_eq!(command(&session, target, json!(100)).await, 0);
         let read_position = || async {

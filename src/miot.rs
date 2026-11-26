@@ -73,6 +73,8 @@ pub(crate) struct Mapped {
     pub(crate) capabilities: Vec<Capability>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) controls: Option<ControlGroup>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) airer_light: bool,
 }
 
 #[derive(Clone, Default)]
