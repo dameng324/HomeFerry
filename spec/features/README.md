@@ -10,12 +10,27 @@
 | P1 | [Bridge backup, restore and reauthorization](2026-11-26-bridge-recovery/spec.md) | Implemented |
 | P2 | [NAS quick start and compatibility matrix](2026-11-26-nas-quick-start-compatibility/spec.md) | Implemented |
 
+## Open-source readiness
+
+| Priority | Feature | Status |
+| --- | --- | --- |
+| P0 | [Public container, multi-architecture and binary releases](2026-11-28-public-distribution-and-multiarch/spec.md) | Draft |
+| P0 | [README showcase, UI localization and product positioning](2026-11-28-readme-localization-and-visual-showcase/spec.md) | Draft |
+| P1 | [Community contribution templates, device guide and changelog](2026-11-28-community-contribution-and-release-notes/spec.md) | Draft |
+| P1 | [Higher device scale, per-device HomeKit mapping and expanded models](2026-11-28-scale-and-device-customization/spec.md) | Draft |
+| P2 | [Local LAN control and push event transport](2026-11-28-local-transport-and-push-events/spec.md) | Draft |
+
 ## Feature history
 
 Each folder uses the date its specification was drafted and a short name. Migrated folders use the earliest date available in Git. The legacy number links the record to the old index. Migration retained the original scope and verification and did not reconstruct historical approvals.
 
 | Legacy ID | Feature | Status |
 | --- | --- | --- |
+| — | [Local LAN control and push event transport](2026-11-28-local-transport-and-push-events/spec.md) | Draft |
+| — | [Higher device scale, per-device HomeKit mapping and expanded models](2026-11-28-scale-and-device-customization/spec.md) | Draft |
+| — | [Community contribution templates, device guide and changelog](2026-11-28-community-contribution-and-release-notes/spec.md) | Draft |
+| — | [README showcase, UI localization and product positioning](2026-11-28-readme-localization-and-visual-showcase/spec.md) | Draft |
+| — | [Public container, multi-architecture and binary releases](2026-11-28-public-distribution-and-multiarch/spec.md) | Draft |
 | — | [Specification workflow migration](2026-11-26-spec-workflow/spec.md) | Implemented |
 | 0048 | [Docker build caches](2026-11-26-docker-build-caches/spec.md) | Implemented |
 | 0047 | [Xiaomi QR long polling on NAS](2026-11-26-xiaomi-qr-long-polling/spec.md) | Implemented |
