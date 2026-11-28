@@ -1,4 +1,4 @@
-name: GHCR release
+name: Release and container publish
 
 on:
   push:
@@ -9,16 +9,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ghcr-release
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  publish:
+  validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    permissions:
-      contents: read
-      packages: write
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -36,20 +33,45 @@ jobs:
           if not re.fullmatch(r'v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', tag) or tag != f'v{version}':
               raise SystemExit(f'Expected a stable release tag matching Cargo.toml (v{version}).')
           PY
-      - name: Build Linux image
+
+  container:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            release_arch: x86_64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            arch: arm64
+            release_arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build Linux image (${{ matrix.platform }})
         run: |
-          docker build --pull --platform linux/amd64 \
+          docker build --pull --platform "${{ matrix.platform }}" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
             --label 'org.opencontainers.image.licenses=MIT' \
-            --tag "homeferry-release:$GITHUB_REF_NAME" .
-      - name: Smoke-test Compose deployment
+            --tag "homeferry-release:$GITHUB_REF_NAME-${{ matrix.arch }}" .
+      - name: Smoke-test Compose deployment (${{ matrix.platform }})
         run: |
           set -o pipefail
           override=$(mktemp)
           address=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
-          printf 'services:\n  homeferry:\n    image: homeferry-release:%s\n    environment:\n      HOMEFERRY_HAP_ADDRESS: "%s"\n' "$GITHUB_REF_NAME" "$address" > "$override"
+          printf 'services:\n  homeferry:\n    image: homeferry-release:%s-%s\n    environment:\n      HOMEFERRY_HAP_ADDRESS: "%s"\n' \
+            "$GITHUB_REF_NAME" "${{ matrix.arch }}" "$address" > "$override"
           compose() { docker compose -p homeferry-release -f compose.yml -f "$override" "$@"; }
           cleanup() { compose down -v; rm -f "$override"; }
           trap cleanup EXIT
@@ -75,25 +97,137 @@ jobs:
           compose up -d --force-recreate --wait --wait-timeout 60
           recreated=$(qr_digest)
           test "$original" = "$recreated"
+      - name: Package Linux release archive (${{ matrix.release_arch }})
+        run: |
+          mkdir -p dist/package
+          cid=$(docker create "homeferry-release:$GITHUB_REF_NAME-${{ matrix.arch }}")
+          trap 'docker rm -f "$cid" >/dev/null' EXIT
+          docker cp "$cid:/usr/local/bin/homeferry" dist/package/homeferry
+          chmod +x dist/package/homeferry
+          cp LICENSE README.md README.en.md dist/package/
+          tar -C dist/package -czf "dist/homeferry-$GITHUB_REF_NAME-linux-${{ matrix.release_arch }}.tar.gz" \
+            homeferry LICENSE README.md README.en.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-${{ matrix.release_arch }}
+          path: dist/homeferry-${{ github.ref_name }}-linux-${{ matrix.release_arch }}.tar.gz
+          if-no-files-found: error
       - name: Sign in to GitHub Container Registry
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Publish version and latest tags
+      - name: Push architecture image to GHCR
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          for tag in "$GITHUB_REF_NAME" latest; do
-            docker tag "homeferry-release:$GITHUB_REF_NAME" "$image:$tag"
-            docker push "$image:$tag"
-          done
-      - name: Verify published image
+          docker tag "homeferry-release:$GITHUB_REF_NAME-${{ matrix.arch }}" "$image:$GITHUB_REF_NAME-${{ matrix.arch }}"
+          docker push "$image:$GITHUB_REF_NAME-${{ matrix.arch }}"
+      - name: Sign out of GitHub Container Registry
+        if: always()
+        run: docker logout ghcr.io
+
+  windows-binary:
+    needs: validate
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web
+      - run: npm run build --prefix web
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable build --locked --release
+      - name: Package Windows release archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/package | Out-Null
+          Copy-Item target/release/homeferry.exe dist/package/homeferry.exe
+          Copy-Item LICENSE, README.md, README.en.md dist/package/
+          Compress-Archive -Path dist/package/* -DestinationPath "dist/homeferry-$env:GITHUB_REF_NAME-windows-x86_64.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x86_64
+          path: dist/homeferry-${{ github.ref_name }}-windows-x86_64.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [validate, container, windows-binary]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Sign in to GitHub Container Registry
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish multi-arch GHCR manifest
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx imagetools create \
+            --tag "$image:$GITHUB_REF_NAME" \
+            --tag "$image:latest" \
+            "$image:$GITHUB_REF_NAME-amd64" \
+            "$image:$GITHUB_REF_NAME-arm64"
+      - name: Verify published GHCR image
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           docker pull --platform linux/amd64 "$image:$GITHUB_REF_NAME"
           version_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:$GITHUB_REF_NAME")
           latest_digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image:latest")
           test "$version_digest" = "$latest_digest"
-          printf "Verified \`%s:%s\` and \`%s:latest\` at \`%s\`.\n" "$image" "$GITHUB_REF_NAME" "$image" "$version_digest" >> "$GITHUB_STEP_SUMMARY"
-      - name: Sign out of GitHub Container Registry
+          inspect_json=$(docker buildx imagetools inspect --raw "$image:$GITHUB_REF_NAME")
+          printf '%s' "$inspect_json" | jq -e 'any(.manifests[]; .platform.architecture == "amd64") and any(.manifests[]; .platform.architecture == "arm64")' >/dev/null
+          printf "Verified GHCR \`%s:%s\` and \`%s:latest\` (amd64 + arm64) at \`%s\`.\n" \
+            "$image" "$GITHUB_REF_NAME" "$image" "$version_digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Install Skopeo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo
+      - name: Sync multi-arch manifest to CNB
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        run: |
+          if [ -z "$CNB_TOKEN" ]; then
+            echo 'CNB_TOKEN secret is not configured.' >&2
+            exit 1
+          fi
+          ghcr_image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          cnb_image="docker.cnb.cool/dameng324/homeferry"
+          printf '%s' "$GHCR_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$CNB_TOKEN" | skopeo login docker.cnb.cool --username cnb --password-stdin
+          skopeo copy --all --retry-times 3 "docker://$ghcr_image:$GITHUB_REF_NAME" "docker://$cnb_image:$GITHUB_REF_NAME"
+          skopeo copy --all --retry-times 3 "docker://$ghcr_image:$GITHUB_REF_NAME" "docker://$cnb_image:latest"
+          cnb_raw=$(skopeo inspect --raw "docker://$cnb_image:$GITHUB_REF_NAME")
+          printf '%s' "$cnb_raw" | jq -e 'any(.manifests[]; .platform.architecture == "amd64") and any(.manifests[]; .platform.architecture == "arm64")' >/dev/null
+          printf "Synced CNB \`%s:%s\` and \`%s:latest\` (amd64 + arm64).\n" \
+            "$cnb_image" "$GITHUB_REF_NAME" "$cnb_image" >> "$GITHUB_STEP_SUMMARY"
+      - name: Sign out registries
         if: always()
-        run: docker logout ghcr.io
+        run: |
+          docker logout ghcr.io || true
+          skopeo logout ghcr.io || true
+          skopeo logout docker.cnb.cool || true
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Generate checksums and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd release-artifacts
+          sha256sum homeferry-* > SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$REPO" * --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$REPO" * --title "$GITHUB_REF_NAME" --generate-notes
+          fi

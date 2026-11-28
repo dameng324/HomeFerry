@@ -1,42 +1,43 @@
 services:
   homeferry:
+    # 支持 linux/amd64 与 linux/arm64（均支持公开匿名拉取）。
+    # 国内网络 / NAS 用户可替换为 CNB 镜像源以获得更快拉取速度：
+    # image: docker.cnb.cool/dameng324/homeferry:latest
     image: ghcr.io/dameng324/homeferry:latest
     network_mode: host
     environment:
-      # Enables HomeKit. The app default is unset (disabled). Replace this example with
-      # the Linux host's private LAN IPv4 address from `ip -4 addr`.
+      # 启用 HomeKit 桥接（应用默认未设置即不启用）。请替换为宿主机在局域网内的私有 IPv4 地址（Linux 可用 `ip -4 addr` 查看）。
       HOMEFERRY_HAP_ADDRESS: "192.168.1.50"
 
-      # HomeKit TCP port. Use 0 for an ephemeral port in tests.
+      # HomeKit HAP TCP 端口（测试环境可设为 0 使用随机端口）。
       # HOMEFERRY_HAP_PORT: "51826"
-      # Dashboard bind IP and TCP port. A LAN IP requires an admin login.
+      # Web 控制台监听 IP 与 TCP 端口。绑定非 127.0.0.1 地址时必须配置管理员账号密码。
       # HOMEFERRY_BIND_IP: "127.0.0.1"
       # HOMEFERRY_PORT: "8080"
-      # Dashboard login is disabled by default. Set both values to enable it.
+      # 控制台登录默认关闭；同时设置用户名与密码即可启用。
       # HOMEFERRY_ADMIN_USER: "admin"
       # HOMEFERRY_ADMIN_PASSWORD: "${HOMEFERRY_ADMIN_PASSWORD:?set a private dashboard password}"
-      # Private state directory in the image. Keep the volume target in sync.
+      # 容器内私有状态目录，请与下方 volumes 挂载目标保持一致。
       # HOMEFERRY_STATE_DIR: /state
-      # Application log filter. Use homeferry=debug for extra diagnostics.
+      # 日志过滤级别（排查问题可设为 homeferry=debug）。
       # RUST_LOG: info
 
-      # Advertise HomeKit over mDNS. Set false to allow a loopback HAP address for tests.
+      # 是否通过 mDNS 广播 HomeKit（本地回环测试时可设为 false）。
       # HOMEFERRY_HAP_ADVERTISE: "true"
-      # Expose Xiaomi devices. Set false for synthetic switch testing.
+      # 是否暴露已勾选的小米设备（设为 false 仅暴露合成测试开关）。
       # HOMEFERRY_HAP_LIVE: "true"
-      # Name of the first synthetic switch.
+      # 第一个合成测试开关名称。
       # HOMEFERRY_HAP_SWITCH_NAME: "HomeFerry switch"
-      # Include a second synthetic switch.
+      # 是否启用第二个合成测试开关。
       # HOMEFERRY_HAP_SECOND_SWITCH: "false"
-      # MIoT specification endpoint used by the live bridge.
+      # 实时桥接使用的公开 MIoT 规格接口地址。
       # HOMEFERRY_HAP_SPEC_URL: "https://miot-spec.org/miot-spec-v2/instance"
 
-      # Unset by default. HomeFerry generates and keeps a private pairing code.
-      # Set only one of these overrides to reuse an existing code. Keep it private.
+      # 默认未设置，HomeFerry 会自动生成并持久化私有配对码。
+      # 如需复用既有配对码，请二选一配置并妥善保管。
       # HOMEFERRY_HAP_SETUP_CODE: "<private eight-digit code>"
       # HOMEFERRY_HAP_SETUP_CODE_FILE: /run/secrets/homekit_code
-      # Legacy JSON path, unset by default. When using it, omit the HAP address and
-      # other HAP settings above. An explicit setup code source is required.
+      # 旧版 JSON 配置路径（默认未设置）。使用该项时请勿同时设置上方环境变量，且必须显式提供配对码来源。
       # HOMEFERRY_HAP_CONFIG: /config/hap.json
     volumes:
       - homeferry-state:/state

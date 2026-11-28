@@ -1,16 +1,24 @@
-# Deployment
+# 部署指南
 
-Native Windows is the development and validation platform. Build with `npm ci --prefix web`, `npm run build --prefix web`, then `cargo build --locked --release`. Run `target\release\homeferry.exe` and open the local [dashboard](dashboard.md). The executable runs without Node.js, Python, WSL or an external database. The dashboard supports QR sign-in from a clean state directory. Enable the native HAP listener separately for a LAN bridge. [HomeKit settings](homekit-bridge.md) · [Acceptance checklist](../../docs/mvp-testing.md)
+## 原生可执行文件（Windows 与 Linux）
 
+在 GitHub Releases 页面可直接下载对应平台的预编译压缩包（`homeferry-vX.Y.Z-windows-x86_64.zip`、`homeferry-vX.Y.Z-linux-x86_64.tar.gz`、`homeferry-vX.Y.Z-linux-aarch64.tar.gz`），校验 `SHA256SUMS.txt` 后解压即可直接运行，无需安装 Rust、Node.js、Python 或外部数据库。
+
+如需在 Windows 上从源码构建：先执行 `npm ci --prefix web`、`npm run build --prefix web`，再执行 `cargo build --locked --release`。运行 `target\release\homeferry.exe` 后打开本地[控制台](dashboard.md)。程序可在干净的状态目录下直接完成小米扫码登录；如需在局域网启用原生 HAP 桥接，请设置 `HOMEFERRY_HAP_ADDRESS`。[HomeKit 配置](homekit-bridge.md) · [验收清单](../../docs/mvp-testing.md)
+
+<a id="linux-docker-compose"></a>
 ## Linux Docker Compose
 
-On Linux AMD64, download [compose.yml](../../compose.yml) and follow the [prebuilt image quick start](../../README.md#linux-with-docker-compose). The image runs as UID/GID `10001:10001` and Docker initializes a private named volume at `/state`. Use the same Compose project and keep its volume when updating or moving the deployment. To pin a release, change `image` in `compose.yml` to a versioned tag such as `ghcr.io/dameng324/homeferry:v0.1.4`.
+在 `linux/amd64` 或 `linux/arm64` 主机上下载 [compose.yml](../../compose.yml)，并参考[容器快速开始](../../README.md#linux-with-docker-compose)。镜像公开托管于 GHCR（`ghcr.io/dameng324/homeferry`）与国内 CNB（`docker.cnb.cool/dameng324/homeferry`），**无需登录即可直接拉取**。
 
-Host networking allows HomeKit discovery on the selected interface. Permit inbound mDNS on UDP `5353` and the configured HomeKit TCP port on that interface. Apple Home hardware discovery requires a Linux host on the same trusted LAN for acceptance testing.
+容器以非 root 用户 UID/GID `10001:10001` 运行，Docker 会自动在 `/state` 初始化私有命名卷。升级或迁移时请保留同一 Compose 项目名称与状态卷。如需锁定版本，可将 `compose.yml` 中的 `image` 改为指定版本标签（如 `ghcr.io/dameng324/homeferry:v0.1.7` 或 `docker.cnb.cool/dameng324/homeferry:v0.1.7`）。
 
-### NAS dashboard access
+`network_mode: host` 允许在所选网卡接口上进行 HomeKit mDNS 发现。请确保宿主机防火墙放行 UDP `5353`（mDNS）与配置的 HAP TCP 端口（默认 `51826`），并保证 iPhone 与宿主机处于同一受信任局域网内。
 
-Set the dashboard's bind address to the NAS IPv4 address assigned to its trusted LAN interface. Under `services.homeferry.environment` in `compose.yml` use the following settings with your own address and administrator credentials.
+<a id="nas-dashboard-access"></a>
+### NAS 控制台访问
+
+将控制台绑定地址设为 NAS 在受信任局域网接口上的 IPv4 地址。在 `compose.yml` 的 `services.homeferry.environment` 中按实际环境配置以下参数：
 
 ```yaml
 HOMEFERRY_BIND_IP: "192.168.1.50"
@@ -19,61 +27,73 @@ HOMEFERRY_ADMIN_USER: "admin"
 HOMEFERRY_ADMIN_PASSWORD: "${HOMEFERRY_ADMIN_PASSWORD:?set a private dashboard password}"
 ```
 
-Supply the password in the deployment environment or replace the placeholder with a private value in your local Compose file. Restart the service with `docker compose up -d --wait`. From a computer on that LAN, open `http://192.168.1.50:8080/` and sign in on the welcome page. Use the configured IP and port in the URL. The dashboard remembers the session in that browser. HTTP sends credentials and requests without encryption, so keep this listener on a trusted LAN and off the Internet.
+在部署环境中提供管理员密码（或直接替换为本地私密字符串），执行 `docker compose up -d --wait`。随后在同一局域网内的电脑浏览器打开 `http://192.168.1.50:8080/` 并登录。控制台登录态会保存在当前浏览器中。由于管理接口采用明文 HTTP，请务必仅在受信任的局域网内使用，切勿直接暴露到公网。
 
-For the default loopback setup, use `http://127.0.0.1:8080/` on the host or create an SSH tunnel with `ssh -N -L 8080:127.0.0.1:8080 user@linux-host`. If you change `HOMEFERRY_PORT`, use the configured port in the URL and at both ends of the tunnel. The Docker health check uses the configured address and port. It expects an authentication challenge when login is enabled.
+若使用默认的 `127.0.0.1` loopback 监听，可在宿主机本地访问 `http://127.0.0.1:8080/`，或通过 SSH 端口转发访问：`ssh -N -L 8080:127.0.0.1:8080 user@linux-host`。Docker 健康检查会自动适配所配置的端口和登录挑战（启用登录时预期返回 `401`）。
 
-If the dashboard URL is unreachable, inspect `docker compose logs homeferry`, confirm the configured bind address belongs to the host, and check the configured management TCP port at the firewall. If the dashboard opens but the iPhone cannot discover the bridge, check that the iPhone is on the same LAN as `HOMEFERRY_HAP_ADDRESS`, the Compose file uses host networking, and multicast and the HAP port are allowed. [Platform and network compatibility](compatibility.md#platforms-and-network)
+若浏览器无法打开控制台，请检查 `docker compose logs homeferry`、确认 `HOMEFERRY_BIND_IP` 属于当前宿主机且端口未被防火墙拦截。若控制台可打开但 iPhone 无法发现桥接器，请核对 iPhone 是否与 `HOMEFERRY_HAP_ADDRESS` 处于同一子网、`network_mode: host` 是否生效、以及 UDP `5353` 与 HAP TCP 端口是否放行。[平台与网络兼容性](compatibility.md#platforms-and-network)
 
-### Environment settings
+### 常见 NAS 平台配置提示
 
-Set variables under `services.homeferry.environment` in `compose.yml`. The file lists the defaults and explains each option in comments. The native executable reads the same settings from its environment.
-
-| Variable | Setting |
+| 平台 | 推荐配置要点 |
 | --- | --- |
-| `HOMEFERRY_HAP_ADDRESS` | Enable HomeKit using an IPv4 address assigned to the host's LAN interface. Check the assigned addresses with `ip -4 addr` on the Linux host. |
-| `HOMEFERRY_HAP_PORT` | HomeKit TCP port, default `51826`. Use `0` for an ephemeral port in tests. |
-| `HOMEFERRY_BIND_IP` | Dashboard bind IPv4 address, default `127.0.0.1`. A non-loopback bind requires both administrator variables. |
-| `HOMEFERRY_PORT` | Dashboard HTTP port, default `8080`. |
-| `HOMEFERRY_ADMIN_USER` | Dashboard username, unset by default. Choose 1 to 64 printable ASCII characters without spaces or colons. |
-| `HOMEFERRY_ADMIN_PASSWORD` | Dashboard password, unset by default. Choose 1 to 256 bytes of nonblank text without control characters. |
-| `HOMEFERRY_STATE_DIR` | State directory, `/state` in the image and `data` in the native executable by default. Mount persistent storage at the configured container path. |
-| `RUST_LOG` | Application log filter, default `info`. |
+| **飞牛 NAS（fnOS）** | 在 Docker Compose 应用中直接导入 [compose.yml](../../compose.yml)，国内环境建议将 `image` 改为 `docker.cnb.cool/dameng324/homeferry:latest`；通过控制台或 `ip -4 addr` 查看局域网 IP 后同时填入 `HOMEFERRY_HAP_ADDRESS` 与 `HOMEFERRY_BIND_IP`，保持 `network_mode: host`。 |
+| **群晖（Synology DSM）** | 在 Container Manager 中创建项目时选择“使用现有 docker-compose.yml”或粘贴配置；网络模式必须选择 **Host（与 Docker Host 相同网络）**；如 DSM 自身占用特定端口需调整 `HOMEFERRY_PORT`，并在群晖防火墙放行 UDP `5353` 与 `51826/tcp`。 |
+| **Unraid** | 可通过 Compose Manager 插件部署 [compose.yml](../../compose.yml)，或在模板中将 Network Type 设为 **Host**、将宿主机目录挂载到 `/state`（注意提前赋予 UID/GID `10001:10001` 读写权限，或显式配置容器 `user`）。 |
 
-See [advanced HomeKit settings](homekit-bridge.md#advanced-settings) for advertisement, synthetic switches, the MIoT spec endpoint and explicit pairing codes.
+<a id="environment-settings"></a>
+### 环境变量说明
 
-If HomeFerry cannot bind a listener, the error includes the listener name and IP address with port. For `Cannot assign requested address`, check `network_mode: host` and use an assigned host address for the setting named in the error. For `Address already in use`, stop the conflicting service or change the port variable named in the error.
+在 `compose.yml` 的 `services.homeferry.environment` 下配置环境变量（原生可执行文件读取完全相同的环境变量）：
 
-To build from a checkout, run `docker build -t homeferry:local .`, set `image: homeferry:local` in `compose.yml`, and use `docker compose up -d --wait`.
+| 变量 | 说明 |
+| --- | --- |
+| `HOMEFERRY_HAP_ADDRESS` | 启用 HomeKit 桥接并指定宿主机局域网 IPv4 地址（Linux 可用 `ip -4 addr` 查看）。 |
+| `HOMEFERRY_HAP_PORT` | HomeKit TCP 端口，默认 `51826`；测试时可设为 `0` 使用临时端口。 |
+| `HOMEFERRY_BIND_IP` | Web 控制台监听 IPv4 地址，默认 `127.0.0.1`；绑定非 loopback 地址时必须同时设置管理员账号密码。 |
+| `HOMEFERRY_PORT` | Web 控制台 HTTP 端口，默认 `8080`。 |
+| `HOMEFERRY_ADMIN_USER` | 控制台登录用户名，默认未启用；需为 1–64 个不含空格和冒号的可打印 ASCII 字符。 |
+| `HOMEFERRY_ADMIN_PASSWORD` | 控制台登录密码，默认未启用；需为 1–256 字节不含控制字符的非空文本。 |
+| `HOMEFERRY_STATE_DIR` | 状态存储目录，容器内默认为 `/state`，原生可执行文件默认为当前工作目录下的 `data`。 |
+| `RUST_LOG` | 日志过滤级别，默认 `info`（排查问题可用 `homeferry=debug`）。 |
 
-### Local preview images
+更多高级 HAP 选项（mDNS 开关、合成测试开关、MIoT 规格接口覆写、显式配对码等）请见 [HomeKit 高级配置](homekit-bridge.md#advanced-settings)。
 
-BuildKit retains npm downloads, Cargo dependencies, and architecture-specific release build artifacts on the selected builder. The first build populates its caches. Use the same Docker context and builder for later previews to reuse them. To identify a preview, pass `--build-arg HOMEFERRY_BUILD_VERSION=0.1.5-preview.1` and tag the image with a unique preview tag. The startup log and dashboard show the preview version. The preview label does not change the bridge firmware version.
+当监听绑定失败时，报错信息会明确指出监听器名称、目标 IP/端口以及对应的环境变量；若为 `Cannot assign requested address`，服务还会尝试附带检测到的本机默认出站私网 IPv4 作为候选提示。当出现 `Address already in use` 时请释放占用端口或修改端口变量。
 
-### Upgrade an existing bind mount
+如需从本地源码构建镜像，可执行 `docker build -t homeferry:local .`，并将 `compose.yml` 中的 `image` 改为 `homeferry:local`。
 
-Stop the old deployment with `docker compose down` from its project directory and back up `data/state`. In the new `compose.yml`, replace `homeferry-state:/state` with `./data/state:/state`, remove the top-level `volumes` section, and add `user: "1000:1000"` under the `homeferry` service, using the numeric UID and GID that own `data/state`. Set `HOMEFERRY_HAP_ADDRESS` to the LAN address before starting the new file from the same directory. The Xiaomi session, HomeKit identity and existing pairings stay in that bind mount. The dashboard offers a generated setup code when the bridge is unpaired. Transfer any custom HomeKit settings to the corresponding environment variables or keep the existing JSON configuration when updating the image. [Advanced HAP settings](homekit-bridge.md#advanced-settings)
+<a id="local-preview-images"></a>
+### 本地预览镜像构建
 
-## Container releases
+Dockerfile 通过 BuildKit cache mount 保留 npm 下载缓存、Cargo 依赖与对应架构的 release 编译产物。首次构建会填充缓存，后续使用同一构建器即可增量复用。可通过 `--build-arg HOMEFERRY_BUILD_VERSION=0.1.7-preview.1` 标记预览版本号（会显示在启动日志与控制台侧边栏中，不会改变 HomeKit 固件版本号）。
 
-Push a Git tag of the form `vX.Y.Z` that matches the version in `Cargo.toml`. The [GHCR release workflow](../../.github/workflows/ghcr.yml) builds the Linux AMD64 image, checks its embedded dashboard and health endpoint, and publishes the versioned tag and `latest` to `ghcr.io/<owner>/<repository>` using a short-lived `GITHUB_TOKEN` with `packages: write`. The workflow pulls the versioned image and verifies that both tags resolve to the same digest.
+### 从旧版绑定挂载迁移
 
-## Backups
+先在原项目目录执行 `docker compose down` 停止旧服务并备份 `data/state`。在新 `compose.yml` 中将 `homeferry-state:/state` 替换为 `./data/state:/state`，移除顶层 `volumes` 声明，并在 `homeferry` 服务下添加 `user: "1000:1000"`（匹配宿主机 `data/state` 的实际属主 UID/GID）。设置好 `HOMEFERRY_HAP_ADDRESS` 后启动即可保留原有小米会话、HomeKit 身份与配对关系。[HomeKit 高级配置](homekit-bridge.md#advanced-settings)
 
-Stop the original service before creating a backup. `homeferry backup <directory>` copies the private Xiaomi database and the HomeKit database if present. The backup includes saved selections and Xiaomi session, bridge identity, accessory IDs, and controller pairings. It contains sensitive account and pairing data. Put the backup in a private location and transfer it privately. Keep the deployment settings and any separately configured secrets available on the replacement host.
+<a id="container-releases"></a>
+## 容器与发行包发布
 
-Use `homeferry inspect-backup <directory>` to verify the backup format, database readability, and file checksums. To restore, set `HOMEFERRY_STATE_DIR` to a new directory under a writable parent and run `homeferry restore <directory> --confirm`. HomeFerry creates the target and verifies the copied databases before reporting success. The original state directory stays available for rollback. Existing target directories are refused.
+推送与 `Cargo.toml` 版本一致的 `vX.Y.Z` Git 标签即可触发 [发布工作流](../../.github/workflows/ghcr.yml)：
 
-For Docker Compose, stop the original service with `docker compose stop homeferry`. Use the service image's CLI in a one-off container with the old state volume and a private writable backup mount. The host folder must be writable by the container UID/GID. For example, from the existing project run:
+1. 分别在 `ubuntu-24.04`（`linux/amd64`）与 `ubuntu-24.04-arm`（`linux/arm64`）原生构建容器镜像并运行 Compose 冒烟测试。
+2. 构建并打包 Windows x64 与 Linux（`x86_64`、`aarch64`）单文件可执行压缩包，生成 `SHA256SUMS.txt` 并发布到 GitHub Releases。
+3. 组装多架构 OCI manifest 索引并发布 `<tag>` 与 `latest` 到 `ghcr.io/<owner>/homeferry`（使用 `GITHUB_TOKEN`），校验平台与 digest 一致性后通过 `skopeo copy --all` 同步推送到 `docker.cnb.cool/dameng324/homeferry`（使用 `CNB_TOKEN`）。
+
+## 备份与恢复
+
+创建备份前请先停止服务。`homeferry backup <directory>` 会复制私有小米会话数据库与 HomeKit 数据库（含已勾选设备、桥接身份、配件 ID 与配对记录），请务必将备份文件保存在安全私密的位置：
 
 ```sh
+docker compose stop homeferry
 docker compose run --rm --no-deps -v "$PWD/private-backups:/backups" homeferry backup /backups/bridge
 ```
 
-On the replacement NAS, mount the private backup and a fresh writable state volume. Set `HOMEFERRY_STATE_DIR=/state/restored` for the restore and for later service starts. Run the command against the transferred backup:
+可使用 `homeferry inspect-backup <directory>` 校验备份格式、数据库可读性与文件校验和。在新主机恢复时，将 `HOMEFERRY_STATE_DIR` 指向一个**不存在的新子目录**并执行确认恢复：
 
 ```sh
 docker compose run --rm --no-deps -v "$PWD/private-backups:/backups:ro" homeferry restore /backups/bridge --confirm
 ```
 
-For an ordinary upgrade, keep the existing volume mounted and use the desired image tag. After upgrading or moving, start one instance with the restored identity, open Apple Home, and check an existing accessory and automation before retiring the old state. If Xiaomi asks for renewal, scan with the same account and region to reuse the saved bridge selection. [Account reauthorization](authentication.md#reauthorization)
+日常镜像升级只需保留原有状态卷并更新镜像标签即可。恢复后请仅启动一个实例，并在 Apple 家庭中确认原有配件与自动化正常响应后再下线旧实例。若小米会话需要重新授权，在控制台使用同一账号和地区扫码即可保留原有配件映射。[账号重新授权](authentication.md#reauthorization)

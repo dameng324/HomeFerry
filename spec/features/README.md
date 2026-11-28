@@ -14,8 +14,8 @@
 
 | Priority | Feature | Status |
 | --- | --- | --- |
-| P0 | [公开容器镜像、多架构支持与预编译发行包](2026-11-28-public-distribution-and-multiarch/spec.md) | Draft |
-| P0 | [README 视觉展示、中文界面说明与产品定位](2026-11-28-readme-localization-and-visual-showcase/spec.md) | Draft |
+| P0 | [公开容器镜像、多架构支持与预编译发行包](2026-11-28-public-distribution-and-multiarch/spec.md) | Approved |
+| P0 | [README 视觉展示、中文界面说明与产品定位](2026-11-28-readme-localization-and-visual-showcase/spec.md) | Approved |
 | P1 | [社区协作模板、设备适配指南与更新日志](2026-11-28-community-contribution-and-release-notes/spec.md) | Draft |
 | P1 | [突破设备数量上限、配件自定义映射与品类扩展](2026-11-28-scale-and-device-customization/spec.md) | Draft |
 | P2 | [局域网本地控制与实时事件推送](2026-11-28-local-transport-and-push-events/spec.md) | Draft |
@@ -29,8 +29,8 @@ Each folder uses the date its specification was drafted and a short name. Migrat
 | — | [局域网本地控制与实时事件推送](2026-11-28-local-transport-and-push-events/spec.md) | Draft |
 | — | [突破设备数量上限、配件自定义映射与品类扩展](2026-11-28-scale-and-device-customization/spec.md) | Draft |
 | — | [社区协作模板、设备适配指南与更新日志](2026-11-28-community-contribution-and-release-notes/spec.md) | Draft |
-| — | [README 视觉展示、中文界面说明与产品定位](2026-11-28-readme-localization-and-visual-showcase/spec.md) | Draft |
-| — | [公开容器镜像、多架构支持与预编译发行包](2026-11-28-public-distribution-and-multiarch/spec.md) | Draft |
+| — | [README 视觉展示、中文界面说明与产品定位](2026-11-28-readme-localization-and-visual-showcase/spec.md) | Approved |
+| — | [公开容器镜像、多架构支持与预编译发行包](2026-11-28-public-distribution-and-multiarch/spec.md) | Approved |
 | — | [Specification workflow migration](2026-11-26-spec-workflow/spec.md) | Implemented |
 | 0048 | [Docker build caches](2026-11-26-docker-build-caches/spec.md) | Implemented |
 | 0047 | [Xiaomi QR long polling on NAS](2026-11-26-xiaomi-qr-long-polling/spec.md) | Implemented |

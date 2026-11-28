@@ -17,7 +17,7 @@ use std::{
     env,
     future::Future,
     io,
-    net::SocketAddrV4,
+    net::{Ipv4Addr, SocketAddrV4},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -90,6 +90,13 @@ async fn run(directory: &Path) -> io::Result<()> {
         router = management::with_login(router, site, admin);
     }
     let router = router.layer(axum::middleware::from_fn(diagnostics::management));
+    if hap.is_none() {
+        let candidate_hap_ip = detect_private_ipv4_hint().map(|ip| ip.to_string());
+        tracing::info!(
+            candidate_hap_ip = candidate_hap_ip.as_deref(),
+            "HomeKit HAP listener disabled; set HOMEFERRY_HAP_ADDRESS to enable"
+        );
+    }
     tracing::info!(address = %management_address, hap_enabled = hap.is_some(), "management listener started");
     let result = axum::serve(listener, router)
         .with_graceful_shutdown(shutdown)
@@ -118,18 +125,31 @@ impl Listener {
     pub(crate) async fn bind(self, address: SocketAddrV4) -> io::Result<TcpListener> {
         TcpListener::bind(address)
             .await
-            .map_err(|error| self.bind_error(address, error))
+            .map_err(|error| self.bind_error(address, error, detect_private_ipv4_hint()))
     }
 
-    fn bind_error(self, address: SocketAddrV4, error: io::Error) -> io::Error {
+    fn bind_error(
+        self,
+        address: SocketAddrV4,
+        error: io::Error,
+        candidate_ip: Option<Ipv4Addr>,
+    ) -> io::Error {
         let (name, port_var) = match self {
             Self::Management => ("management HTTP", config::MANAGEMENT_PORT),
             Self::HomeKit => ("HomeKit HAP", config::HAP_PORT),
         };
+        let candidate_hint = candidate_ip
+            .filter(|ip| *ip != *address.ip())
+            .map(|ip| format!(" Detected primary local IPv4: {ip}."))
+            .unwrap_or_default();
         let hint = match (self, error.kind()) {
             (Self::HomeKit, io::ErrorKind::AddrNotAvailable) => format!(
-                "Set {} to an IPv4 address assigned to the machine running HomeFerry. In Docker Compose, check network_mode: host and run `ip -4 addr` on the Linux host to find its LAN IPv4 address.",
+                "Set {} to an IPv4 address assigned to the machine running HomeFerry. In Docker Compose, check network_mode: host and run `ip -4 addr` on the Linux host to find its LAN IPv4 address.{candidate_hint}",
                 config::HAP_ADDRESS
+            ),
+            (Self::Management, io::ErrorKind::AddrNotAvailable) => format!(
+                "Set {} to 127.0.0.1 or an IPv4 address assigned to the machine running HomeFerry.{candidate_hint}",
+                config::MANAGEMENT_IP
             ),
             (_, io::ErrorKind::AddrInUse) => format!(
                 "TCP port {} is already in use. Stop the conflicting service or change {port_var}.",
@@ -151,6 +171,17 @@ impl Listener {
             format!("Cannot bind {name} listener to {address} ({error}). {hint}"),
         )
     }
+}
+
+/// 通过内核路由表探测默认出站私网或链路本地 IPv4（不发送任何网络数据包），用于启动提示。
+fn detect_private_ipv4_hint() -> Option<Ipv4Addr> {
+    let socket = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 80)).ok()?;
+    let std::net::SocketAddr::V4(local) = socket.local_addr().ok()? else {
+        return None;
+    };
+    let ip = *local.ip();
+    (ip.is_private() || ip.is_link_local()).then_some(ip)
 }
 
 fn shutdown_signal() -> io::Result<impl Future<Output = ()>> {
@@ -199,7 +230,7 @@ mod tests {
                 config::MANAGEMENT_PORT,
             ),
         ] {
-            let error = listener.bind_error(endpoint, io::Error::from(kind));
+            let error = listener.bind_error(endpoint, io::Error::from(kind), None);
             assert_eq!(error.kind(), kind);
             let message = error.to_string();
             assert!(
@@ -208,5 +239,11 @@ mod tests {
                     && message.contains(variable)
             );
         }
+        let hinted = Listener::HomeKit.bind_error(
+            endpoint,
+            io::Error::from(io::ErrorKind::AddrNotAvailable),
+            Some(Ipv4Addr::new(192, 168, 1, 88)),
+        );
+        assert!(hinted.to_string().contains("192.168.1.88"));
     }
 }
