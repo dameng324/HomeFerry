@@ -1,4 +1,4 @@
-# Community contribution templates, device guide and changelog
+# 社区协作模板、设备适配指南与更新日志
 
 **Status** Draft
 
@@ -6,36 +6,36 @@
 
 **Approval** Pending review.
 
-## Problem and scope
+## 问题与范围
 
-The repository currently has CI workflows under `.github/workflows/`, a `LICENSE` file, and internal `AGENTS.md` instructions, but lacks standard open-source community files:
-1. Users requesting support for an unsupported Xiaomi device have no structured GitHub Issue form, even though [the compatibility matrix](../../current/compatibility.md) already defines the exact diagnostic details needed (`model`, MIoT revision, missing function, dashboard vs. Xiaomi Home parity, and sanitized diagnostic ID).
-2. External contributors have no `CONTRIBUTING.md` explaining the spec-first workflow, local Windows/Linux check commands, or how to contribute a new MIoT device profile, fixture, or entry in [the appliance registry](../../../web/src/appliance-models.json).
-3. There is no `SECURITY.md` for responsible vulnerability disclosure and no `CHANGELOG.md` summarizing changes across releases.
+当前仓库在 `.github/workflows/` 下已有 CI workflow，根目录也有 `LICENSE` 与 `AGENTS.md`，但面向外部社区贡献者的基础文件仍不完整：
+1. 用户希望反馈未支持的米家设备时缺少结构化的 GitHub Issue 表单，尽管[兼容性矩阵](../../current/compatibility.md)已经明确定义了需要收集的信息（`model`、MIoT `revision`、缺失能力、米家/控制台/Apple 家庭差异以及脱敏诊断 ID）。
+2. 外部贡献者缺少 `CONTRIBUTING.md`，不了解规范优先（spec-first）流程、本地检查命令，以及如何为新设备型号或 [appliance-models.json](../../../web/src/appliance-models.json) 编写适配与 fixture 测试。
+3. 仓库缺少用于漏洞披露的 `SECURITY.md` 与记录版本演进的 `CHANGELOG.md`。
 
-This feature establishes GitHub templates, contributor documentation, security reporting instructions, and release changelog tracking. Automated PR bots or CLA tooling are out of scope. [Validation guide](../../current/validation.md) · [Compatibility](../../current/compatibility.md)
+本特性覆盖 Issue / PR 模板、贡献指南、安全策略与更新日志。自动化 PR 机器人或 CLA 工具不在本次范围内。[验证指南](../../current/validation.md) · [兼容性矩阵](../../current/compatibility.md)
 
-## Requirements
+## 需求
 
-1. **Issue and PR templates**: Add `.github/ISSUE_TEMPLATE/` forms for:
-   - **Device compatibility request**: Captures Xiaomi `model`, MIoT `revision`, whether the public instance exists, observed behavior in Xiaomi Home vs. HomeFerry dashboard vs. Apple Home, and optional sanitized diagnostic ID, with a clear warning never to paste tokens, cookies, setup codes, or unredacted state files.
-   - **Bug report**: Captures HomeFerry version, deployment platform (Windows native / Docker Compose / NAS model), `HOMEFERRY_BIND_IP` / `HOMEFERRY_HAP_ADDRESS` topology (redacted if needed), steps to reproduce, and sanitized diagnostic excerpt.
-   - **Pull request template**: Checks formatting/lint/test commands, spec updates under `spec/features/` and `spec/current/`, and confirmation that no credentials or restricted third-party code are included.
-2. **Contributor guide (`CONTRIBUTING.md`)**: Document clone setup (`lefthook install`), required checks (`web` tests/build, `cargo fmt`, `clippy`, `cargo test`), the feature spec lifecycle, license compliance rules (MIT, no restricted upstream code), and a focused walkthrough for adding a new Xiaomi device capability or appliance model with synthetic fixtures.
-3. **Security policy (`SECURITY.md`)**: Document supported versions, private vulnerability reporting channels, and what constitutes a security issue (e.g., credential leaks, management auth bypass, HAP pairing/session issues) alongside deployment hardening reminders.
-4. **Release tracking (`CHANGELOG.md`)**: Add `CHANGELOG.md` following Keep a Changelog conventions covering released `v0.1.x` versions and an `Unreleased` section, and update `LICENSE` copyright notice formatting if desired by the maintainer.
+1. **Issue 与 PR 模板**：在 `.github/ISSUE_TEMPLATE/` 下新增结构化表单：
+   - **设备兼容与适配请求**：引导填写小米设备 `model`、MIoT `revision`、公开实例是否存在、米家 App / HomeFerry 控制台 / Apple Home 的表现差异，以及可选的脱敏诊断 ID，并显著提示切勿粘贴 token、cookie、配对码或完整状态目录文件。
+   - **Bug 反馈**：引导填写版本号、部署环境（Windows 原生 / Docker Compose / NAS 型号）、脱敏后的网络监听配置、复现步骤与脱敏诊断摘要。
+   - **Pull Request 模板**：包含格式/Clippy/测试检查清单、`spec/features/` 与 `spec/current/` 同步确认，以及不含真实凭据与受限第三方代码的确认项。
+2. **贡献指南（`CONTRIBUTING.md`）**：说明 `lefthook install`、本地检查命令（前端测试与构建、`cargo fmt`、`clippy`、`cargo test`）、特性规范生命周期、MIT 许可边界，以及一份简明的《如何为一个新的米家设备添加适配与 fixture 测试》操作指引。
+3. **安全策略（`SECURITY.md`）**：明确受支持版本、私有漏洞报告渠道，以及安全问题边界（如凭据泄露、管理接口鉴权绕过、HAP 配对/会话缺陷）与部署加固提醒。
+4. **更新日志（`CHANGELOG.md`）**：按 Keep a Changelog 约定整理已发布的 `v0.1.x` 历史变更与 `Unreleased` 章节，并在需要时同步规范 `LICENSE` 版权声明年份。
 
-## Open decisions
+## 待决事项
 
-- Confirm the maintainer's preferred private contact method (GitHub Private Vulnerability Reporting vs. email) for `SECURITY.md`.
-- Decide whether release notes in GitHub Releases should be sourced from `CHANGELOG.md` during tag workflows.
+- 确认维护者在 `SECURITY.md` 中偏好的私有漏洞反馈渠道（GitHub Private Vulnerability Reporting 或指定邮箱）。
+- 确定 GitHub Releases 的发行说明是由 `CHANGELOG.md` 同步维护还是基于 Git 标签自动生成。
 
-## Acceptance criteria
+## 验收标准
 
-- GitHub Issue creation displays structured Bug Report and Device Support Request forms containing privacy warnings against posting sensitive state or credentials.
-- A contributor following `CONTRIBUTING.md` can run all local checks and locate the exact files needed to add a new MIoT device profile and fixture test.
-- All relative links in `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, and `.github/` templates resolve cleanly and pass `git diff --check`.
+- 在 GitHub 新建 Issue 时能正确显示 Bug 反馈与设备适配请求表单，且包含明确的隐私脱敏提醒。
+- 外部贡献者按 `CONTRIBUTING.md` 指引可顺利完成本地验证，并能准确找到新增 MIoT 设备适配与 fixture 测试的对应文件。
+- `CONTRIBUTING.md`、`SECURITY.md`、`CHANGELOG.md` 与 `.github/` 模板中的全部相对链接有效，且通过 `git diff --check`。
 
-## Verification
+## 验证记录
 
-Pending review and implementation.
+待审阅并实施。

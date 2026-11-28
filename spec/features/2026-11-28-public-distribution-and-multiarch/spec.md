@@ -1,4 +1,4 @@
-# Public container, multi-architecture and binary releases
+# 公开容器镜像、多架构支持与预编译发行包
 
 **Status** Draft
 
@@ -6,36 +6,36 @@
 
 **Approval** Pending review.
 
-## Problem and scope
+## 问题与范围
 
-First-time users currently face high installation friction:
-1. The quick start asks Linux and NAS users to log in to GHCR with a GitHub personal access token (`read:packages`) before pulling the image.
-2. The container release workflow builds only `linux/amd64`, excluding ARM64 hosts such as Raspberry Pi, ARM NAS hardware, and Apple Silicon Docker environments.
-3. Non-Docker users on Windows and Linux must install the Rust toolchain, MSVC Build Tools, and Node.js 22 to build from source because no prebuilt executables are published on GitHub Releases.
-4. Compose setup requires manually discovering and duplicating the host IPv4 address across `HOMEFERRY_HAP_ADDRESS` and `HOMEFERRY_BIND_IP`.
+首次使用的用户目前面临较高的安装门槛：
+1. 快速开始文档要求 Linux 与 NAS 用户先使用具备 `read:packages` 权限的 GitHub 个人访问令牌（PAT）登录 GHCR 才能拉取镜像。
+2. 容器发布 workflow 目前仅构建 `linux/amd64`，覆盖不到树莓派、ARM 架构 NAS、Apple Silicon Mac Docker 等 `linux/arm64` 环境。
+3. 不使用 Docker 的 Windows 与 Linux 用户必须自行安装 Rust 工具链、MSVC Build Tools 和 Node.js 22 源码编译，GitHub Releases 尚未提供开箱即用的预编译可执行文件。
+4. Docker Compose 配置需要用户手动查询宿主机 IPv4 地址，并同时在 `HOMEFERRY_HAP_ADDRESS` 与 `HOMEFERRY_BIND_IP` 中重复填写。
 
-This feature covers public image access, multi-architecture container publishing, prebuilt release binaries, and streamlined host deployment setup. Package-manager feeds (Homebrew, Winget, APT) and Docker Desktop bridged-network mDNS relays are outside this scope. [Container deployment](../../current/deployment.md) · [Container releases](../2026-11-26-container-releases/spec.md)
+本特性覆盖公开镜像免登录拉取、多架构容器发布、预编译 Release 二进制包以及简化的宿主机部署引导。包管理器源（Homebrew、Winget、APT）与 Docker Desktop 桥接网络 mDNS 代理不在本次范围内。[部署文档](../../current/deployment.md) · [容器发布记录](../2026-11-26-container-releases/spec.md)
 
-## Requirements
+## 需求
 
-1. **Public GHCR package**: Publish `ghcr.io/<owner>/homeferry` with anonymous pull access and remove the `docker login ghcr.io` and token prerequisites from [the quick start](../../../README.md#headless-nas-such-as-flynas) and [deployment docs](../../current/deployment.md#linux-docker-compose).
-2. **Multi-architecture container images**: Extend the tag release workflow to build and publish a multi-arch OCI manifest covering both `linux/amd64` and `linux/arm64`, preserving the existing rootless user (`10001:10001`), `/state` permissions, health check, and Compose smoke verification on `linux/amd64` (plus `linux/arm64` smoke checks when runner support or QEMU verification is available).
-3. **Prebuilt GitHub Release binaries**: On stable `vX.Y.Z` tags, attach reproducible release archives (with embedded `web/dist` assets and SHA-256 checksums) for Windows x64 (`homeferry-windows-x86_64.zip`) and Linux (`x86_64` and `aarch64` tarballs) to the corresponding GitHub Release.
-4. **Streamlined NAS and LAN setup**: Evaluate optional interface-name or private-IPv4 auto-detection (or clearer startup suggestions when `HOMEFERRY_HAP_ADDRESS` / `HOMEFERRY_BIND_IP` is unset) while preserving explicit IP overrides and the rule that non-loopback dashboard access requires administrator credentials. Add tested deployment notes for common NAS platforms (e.g., fnOS/flyNAS, Synology, Unraid).
+1. **公开 GHCR 镜像**：将 `ghcr.io/<owner>/homeferry` 设为公开匿名可读，并从[快速开始](../../../README.md#headless-nas-such-as-flynas)和[部署文档](../../current/deployment.md#linux-docker-compose)中移除 `docker login ghcr.io` 与 PAT 令牌前置步骤。
+2. **多架构容器镜像**：扩展 tag 发布 workflow，构建并推送同时包含 `linux/amd64` 与 `linux/arm64` 的多架构 OCI manifest，保留现有的非 root 运行用户（`10001:10001`）、`/state` 权限、健康检查与 `linux/amd64` Compose 冒烟测试（在 runner 或 QEMU 可用时补充 `linux/arm64` 验证）。
+3. **GitHub Releases 预编译二进制**：在稳定的 `vX.Y.Z` tag 发布流程中，产出内嵌 `web/dist` 前端资源的 Windows x64（`homeferry-windows-x86_64.zip`）与 Linux（`x86_64`、`aarch64` `.tar.gz`）压缩包及 SHA-256 校验文件，并附带到对应 GitHub Release。
+4. **简化 NAS 与局域网配置**：评估可选的网卡名或私网 IPv4 自动识别（或在未配置 `HOMEFERRY_HAP_ADDRESS` / `HOMEFERRY_BIND_IP` 时给出更清晰的启动候选提示），同时保留显式 IP 覆盖以及“非 loopback 绑定必须启用管理员登录”的安全约束；补充常见 NAS 平台（如飞牛 fnOS、群晖、Unraid）的实测部署说明。
 
-## Open decisions
+## 待决事项
 
-- Decide whether `linux/arm64` builds use native ARM64 GitHub-hosted runners (`ubuntu-24.04-arm`) or cross-compilation/QEMU, balancing CI build duration and caching.
-- Decide whether Linux release binaries use `gnu` or `musl` targets for maximum portability across host distributions.
-- Decide the exact semantics for optional LAN IP auto-detection so multi-homed hosts or VPN interfaces cannot silently advertise an unintended address over mDNS.
+- 确定 `linux/arm64` 构建采用 GitHub 原生 ARM64 runner（`ubuntu-24.04-arm`）还是交叉编译 / QEMU，权衡构建耗时与缓存命中率。
+- 确定 Linux 预编译发行包采用 `gnu` 还是 `musl` target，以兼顾不同发行版的兼容性。
+- 确定可选局域网 IP 自动探测的边界规则，避免多网卡或 VPN 环境下意外通过 mDNS 广播非预期的接口地址。
 
-## Acceptance criteria
+## 验收标准
 
-- An unauthenticated `docker compose pull` succeeds for `ghcr.io/dameng324/homeferry:latest` and versioned tags on both `linux/amd64` and `linux/arm64`.
-- Tagging `vX.Y.Z` creates or updates a GitHub Release containing verified Windows x64, Linux x86_64, and Linux aarch64 archives with matching checksums and embedded dashboard assets.
-- Starting the downloaded Windows or Linux binary directly launches the embedded dashboard without requiring Rust or Node.js on the target machine.
-- Quick-start documentation reflects zero-login container pulls and downloadable release binaries.
+- 在 `linux/amd64` 与 `linux/arm64` 主机上无需登录即可执行 `docker compose pull` 拉取 `ghcr.io/dameng324/homeferry:latest` 与版本 tag。
+- 推送 `vX.Y.Z` tag 后，GitHub Release 自动附带 Windows x64、Linux x86_64 与 Linux aarch64 压缩包及校验文件，且均内嵌前端资源。
+- 目标机器无需安装 Rust 或 Node.js，直接启动下载的 Windows 或 Linux 可执行文件即可打开控制台。
+- 快速开始文档同步更新为免登录拉取与二进制下载指引。
 
-## Verification
+## 验证记录
 
-Pending review and implementation.
+待审阅并实施。

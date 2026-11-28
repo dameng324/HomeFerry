@@ -1,4 +1,4 @@
-# README showcase, UI localization and product positioning
+# README 视觉展示、前端双语化与产品定位
 
 **Status** Draft
 
@@ -6,35 +6,35 @@
 
 **Approval** Pending review.
 
-## Problem and scope
+## 问题与范围
 
-The repository presentation currently has language and discovery gaps for prospective open-source users:
-1. [README.md](../../../README.md) and all [current contracts](../../current/README.md) are written in English, whereas the embedded dashboard in [web/src/main.tsx](../../../web/src/main.tsx) uses hardcoded Simplified Chinese labels (such as `总览`, `设备`, `连接设置`), causing navigation names in documentation (such as **Connections** and **Devices**) not to match what users see on screen.
-2. The README lacks visual screenshots or walkthrough media showing the QR onboarding flow, device cards, and paired Apple Home accessories.
-3. Prospective users evaluating alternatives have no concise explanation of how HomeFerry differs from Home Assistant (`xiaomi_miot`) or Homebridge, what its non-goals are, and how it protects account credentials and local privacy.
+面向外部开源用户的仓库展示目前存在以下落差：
+1. [README.md](../../../README.md) 默认已改为简体中文，并提供了英文版 [README.en.md](../../../README.en.md)，但[当前系统契约](../../current/README.md)中的界面导航引用仍为英文术语（如 **Connections**、**Devices**），而前端 [web/src/main.tsx](../../../web/src/main.tsx) 目前仅支持硬编码简体中文（如 `总览`、`设备`、`连接设置`），英文文档与实际界面尚不完全一致。
+2. README 缺少展示二维码配对流程、设备卡片能力预览与 Apple 家庭实机效果的截图或动图。
+3. 潜在用户在评估方案时，缺乏 HomeFerry 与 Home Assistant（`xiaomi_miot`）/ Homebridge 的清晰定位对比，也缺少明确的边界（non-goals）与隐私安全亮点说明。
 
-This feature aligns documentation language, UI localization, visual showcase assets, and product positioning. Translating the internal `spec/` documents into Chinese is out of scope. [Dashboard contract](../../current/dashboard.md)
+本特性覆盖前端界面国际化（i18n）、中英双语 README 同步维护、脱敏视觉展示素材以及产品定位/安全说明。历史 `spec/` 文档的整体翻译不在本次范围内。[Web 控制台契约](../../current/dashboard.md)
 
-## Requirements
+## 需求
 
-1. **Dashboard internationalization (i18n)**: Extract hardcoded UI strings across `web/src/` into a lightweight localization dictionary supporting English (`en`) and Simplified Chinese (`zh-CN`), selectable in the UI or defaulting from browser locale (`navigator.language`) with persisted preference. Ensure navigation, setup wizard, diagnostic messages, and capability labels match the documented terms in each language.
-2. **Bilingual README entry point**: Keep [README.md](../../../README.md) in English as the primary entry point and provide a synchronized `README.zh-CN.md` linked at the top of both files, matching the verified quick start and device support scope.
-3. **Visual showcase**: Add sanitized screenshots or animated walkthroughs (using synthetic or redacted device names/IDs with no real credentials or setup codes) demonstrating Xiaomi QR login, the room-grouped device dashboard with Apple Home preview, and Apple Home pairing/control.
-4. **Positioning, non-goals, and security summary**: Add a concise comparison section explaining HomeFerry's target niche (single binary, zero external database, low memory footprint, guided UI, native HAP) versus general-purpose platforms (Home Assistant / Homebridge), clearly list current non-goals (Matter, camera video streaming, multi-ecosystem plugins), and highlight the existing security/privacy guarantees (loopback-by-default dashboard, redacted logs, public-only MIoT spec fetches, MIT source boundary).
+1. **Web 控制台国际化（i18n）**：将 `web/src/` 中的硬编码界面文案抽离为轻量双语词典，支持简体中文（`zh-CN`）与英文（`en`），默认按浏览器语言或持久化设置切换，确保总览向导、设备控制、诊断提示与能力标签在两种语言下都与文档术语一致。
+2. **默认中文、双语并行的 README 维护**：保持主 [README.md](../../../README.md) 默认为简体中文，[README.en.md](../../../README.en.md) 为英文版本，并在两份文件顶部互相链接，确保快速开始与设备支持范围同步更新。
+3. **脱敏视觉展示**：补充经过脱敏处理的控制台截图或演示动图（仅使用合成或脱敏后的设备名称与 ID，不得出现真实凭据、二维码链接、真实 IP 或家庭隐私信息），展示米家扫码登录、房间分组设备预览以及 Apple 家庭配对与控制效果。
+4. **定位对比、边界与安全亮点**：在 README 中补充精简对比说明（单二进制、零外部数据库、Rust 低资源占用、内嵌向导控制台、原生 HAP），明确当前非目标（Matter、摄像头视频流、通用多生态插件体系），并将现有的安全与隐私设计（默认绑定 loopback、脱敏诊断 ID、仅请求公开 MIoT spec、MIT 许可边界）集中呈现。
 
-## Open decisions
+## 待决事项
 
-- Decide whether to introduce a minimal typed translation table without external runtime dependencies (to keep `web/dist` small) or use an i18n library.
-- Decide whether error strings returned by the Rust backend (or mapped via error codes in `web/src/api.ts`) also need structured codes so both English and Chinese UIs render consistent localized messages.
-- Confirm which sanitized dashboard views and Apple Home screenshots best represent the v0.1.x experience without leaking real household data.
+- 决定前端采用无外部运行时依赖的轻量类型安全词典，还是引入专门的 i18n 库（以控制 `web/dist` 体积）。
+- 确定 Rust 后端返回的错误提示是否需要补充结构化错误码，以便前端根据当前语言渲染对应文案。
+- 确定最具代表性的脱敏界面与 Apple 家庭实机截图清单。
 
-## Acceptance criteria
+## 验收标准
 
-- Switching the dashboard between English and Simplified Chinese updates all navigation, setup wizard, device control, and diagnostic UI text cleanly without layout overflow.
-- `README.md` navigation labels match the English UI, and `README.zh-CN.md` navigation labels match the Chinese UI.
-- All showcase images committed to the repository contain zero real tokens, QR codes, IP addresses, or personal household names, and render in GitHub Markdown.
-- Existing `npm test --prefix web` and `npm run build --prefix web` pass with added i18n coverage tests.
+- 在 Web 控制台切换简体中文与英文时，所有导航、引导向导、设备弹窗与诊断提示均能完整切换且不出现明显排版溢出。
+- `README.md` 与 `README.en.md` 中的界面操作名称分别与对应语言的前端界面完全一致。
+- 提交到仓库的所有展示图片不包含真实 token、配对二维码、私网密钥或个人家庭信息，且能在 GitHub Markdown 中正常渲染。
+- `npm test --prefix web` 与 `npm run build --prefix web` 全部通过并包含语言切换测试。
 
-## Verification
+## 验证记录
 
-Pending review and implementation.
+待审阅并实施。

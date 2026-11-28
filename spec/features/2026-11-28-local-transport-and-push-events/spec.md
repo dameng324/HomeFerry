@@ -1,4 +1,4 @@
-# Local LAN control and push event transport
+# 局域网本地控制与实时事件推送
 
 **Status** Draft
 
@@ -6,37 +6,37 @@
 
 **Approval** Pending review.
 
-## Problem and scope
+## 问题与范围
 
-HomeFerry currently relies on regional Xiaomi cloud HTTP requests and 5-second property polling ([Xiaomi-to-HomeKit bridge](../../current/xiaomi-homekit.md#commands-and-state)). While simple and reliable for basic switches and climate readouts, cloud-only polling has two major limitations for HomeKit users:
-1. **Latency and stateless triggers**: Motion, contact, and occupancy sensors can lag by up to 5 seconds, and wireless/scene buttons (`StatelessProgrammableSwitch`) cannot be bridged reliably because momentary button-press events are missed by periodic polling.
-2. **Internet dependency**: Commands and state updates stop working during WAN outages even when the bridge and Xiaomi devices sit on the same LAN.
+HomeFerry 目前完全依赖小米区域云端 HTTP 请求与每 5 秒一次的属性轮询（[命令与状态同步](../../current/xiaomi-homekit.md#commands-and-state)）。虽然对基础开关与温湿度展示足够简单稳定，但纯云端轮询在 HomeKit 场景下存在两项核心瓶颈：
+1. **延迟与瞬时触发缺失**：人体/人在、门窗传感器状态可能存在最高 5 秒延迟；无线开关/场景按键（`StatelessProgrammableSwitch`）因为属于瞬时事件，无法通过周期轮询可靠桥接。
+2. **外网依赖**：即使桥接器与米家设备位于同一局域网，断网期间仍无法完成状态同步与控制。
 
-This feature explores and defines an incremental path to provider event subscriptions and local LAN/gateway transport, building on earlier [property event feasibility notes](../2026-11-26-xiaomi-property-event-feasibility/spec.md) and [the roadmap](../../../docs/roadmap.md). Modifying the personal QR OAuth flow or bundling restricted third-party integration code is out of scope. [Authentication](../../current/authentication.md)
+本特性在前期[属性事件可行性调研](../2026-11-26-xiaomi-property-event-feasibility/spec.md)与[路线图](../../../docs/roadmap.md)基础上，规划实时事件订阅与可选局域网（LAN/中枢网关）传输路径。修改个人二维码 OAuth 流程或引入受限第三方代码不在本次范围内。[小米账号授权](../../current/authentication.md)
 
-## Requirements
+## 需求
 
-1. **Event-driven property updates**:
-   - Investigate and implement a sanctioned, verified subscription mechanism (within the licensing and authorization rules in `AGENTS.md`) to receive near-real-time property changes and device events from Xiaomi Home without relying solely on 5-second polling.
-   - Route incoming push observations through the existing single observation path so HomeKit notifications fire promptly without re-triggering provider writes, while keeping bounded polling as a reconciliation fallback after reconnects.
-2. **Stateless programmable switch support**:
-   - Once reliable event delivery is verified, add HomeKit `StatelessProgrammableSwitch` (`89`) projection for supported Xiaomi wireless/scene buttons (single press, double press, long press) backed by public MIoT event specifications and fixture tests.
-3. **Optional LAN / local gateway transport**:
-   - Design an explicit transport strategy per device (`cloud`, `lan`, or `auto` with cloud fallback) for hardware that supports documented local MIoT/gateway communication on the LAN, keeping local device keys private inside the encrypted/protected state directory and never logging them.
-   - Surface transport mode and connectivity status clearly in the dashboard device card and diagnostics without changing HomeKit accessory identities when falling back between LAN and cloud.
+1. **事件驱动状态更新**：
+   - 在符合 `AGENTS.md` 许可与个人账号授权边界的前提下，调研并实现经验证的事件订阅通道，实时接收米家设备属性变化与设备事件。
+   - 将推送到达的观测值接入现有的单一状态观测路径，直接触发 HomeKit 事件通知而不误触发写入路径；同时保留有界轮询作为断线重连后的对账兜底。
+2. **支持无线开关（`StatelessProgrammableSwitch`）**：
+   - 在具备可靠事件送达通道后，为支持的米家无线开关/按键设备增加 HomeKit `StatelessProgrammableSwitch`（`89`）映射（单击、双击、长按），并配套公开 MIoT 事件 fixture 测试。
+3. **可选局域网 / 中枢网关传输**：
+   - 为支持本地 MIoT 或网关协议的硬件设计显式的单设备传输策略（`cloud`、`lan` 或优先本地并回退云端的 `auto`），将本地设备密钥安全存放在私有状态目录中且严禁写入日志。
+   - 在控制台设备卡片与诊断信息中清晰展示当前传输模式与连通状态，且在局域网与云端模式切换时保持 HomeKit 配件身份标识完全一致。
 
-## Open decisions
+## 待决事项
 
-- Verify which Xiaomi event subscription transport (e.g., documented cloud push / MQTT broker / local gateway) is legally and technically viable under MIT licensing and personal-account authorization boundaries.
-- Decide how local device tokens/keys (if needed for LAN MIoT) are obtained via the authorized personal session and stored securely alongside `xiaomi-session.redb`.
-- Determine deduplication and ordering rules when both push events and periodic reconciliation polls report the same property update.
+- 核验在 MIT 源码协议与个人账号授权边界下，合规且可长期维护的事件推送方式（如已授权云端推送 / MQTT / 小米中枢网关本地通道）。
+- 明确本地通信所需的设备 token/密钥如何通过已授权个人会话获取，并在 `xiaomi-session.redb` 中安全存储与清理。
+- 制定推送事件与周期对账轮询同时到达时的去重与状态新鲜度（freshness）仲裁规则。
 
-## Acceptance criteria
+## 验收标准
 
-- Push-delivered property changes trigger HAP event notifications on subscribed controllers without waiting for the 5-second poll cycle, and reconnects reconcile missed state cleanly.
-- Wireless button fixtures emit the expected HAP `ProgrammableSwitchEvent` notifications for single, double, and long press events.
-- Devices configured with local transport continue responding to HAP reads/writes when cloud reachability is simulated as unavailable in automated mock tests, and preserve AID/IID identities across transport transitions.
+- 推送到达的属性变更无需等待 5 秒轮询周期即可立即向已订阅的 HAP 控制器发送事件通知；连接恢复后能自动完成状态对账。
+- 无线开关 fixture 能针对单击、双击与长按正确发送对应的 HAP `ProgrammableSwitchEvent` 通知。
+- 在模拟外网不可达的自动化测试中，配置为本地传输的设备仍可响应 HAP 读写，且在传输路径切换前后保持 AID/IID 标识不变。
 
-## Verification
+## 验证记录
 
-Pending review and implementation.
+待审阅并实施。

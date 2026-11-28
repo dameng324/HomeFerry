@@ -1,34 +1,34 @@
-# HomeFerry Agent Guide
+# HomeFerry Agent 指南
 
-HomeFerry is a standalone Rust bridge from Xiaomi Home to Apple Home. Keep the runtime lightweight and ship a single service executable. Use Tokio, Axum, Serde and Tracing. Introduce Reqwest, Rumqttc and React/TypeScript/Vite/Tailwind when their features need them. Use embedded storage and plan for Docker without requiring an external database.
+HomeFerry 是一个将米家（Xiaomi Home）设备桥接到 Apple Home 的独立 Rust 服务。保持运行时轻量，仅交付单一服务可执行文件。技术栈使用 Tokio、Axum、Serde 与 Tracing，在对应特性需要时引入 Reqwest、Rumqttc 以及 React/TypeScript/Vite/Tailwind。使用嵌入式存储，并为 Docker 部署做好规划，无需依赖外部数据库。
 
-- `src/` holds the service. Keep Xiaomi transport, MIoT parsing, the device registry, HomeKit and management behind clear module boundaries as they appear. Avoid premature crates and abstractions.
-- `experiments/` contains isolated technical probes. Keep experiment dependencies out of the service build. `docs/` contains operator guides and the roadmap. `spec/research/` holds research evidence.
-- Write identifiers, comments and repository documentation in English. Use Chinese for user-facing development discussions.
+- `src/` 存放主服务代码。随着模块演进，将 Xiaomi 传输层、MIoT 解析、设备注册表（device registry）、HomeKit 与管理端保持在清晰的模块边界内，避免过早拆分 crate 与过度抽象。
+- `experiments/` 存放隔离的技术验证（probe），不要把实验依赖引入主服务构建。`docs/` 存放运维指南与路线图，`spec/research/` 存放调研证据。
+- 代码标识符使用英文；仓库中的 `spec/`、`docs/`、代码注释以及面向用户的开发讨论等均使用简体中文编写，遇到专业词汇可使用英文（如 `README.en.md` 等显式多语言对外文档除外）。
 
-## Specs and delivery
+## 规范与交付
 
-Start with the [specification guide](spec/README.md), then read the affected [current contracts](spec/current/README.md) and feature records. This repository uses `spec/` as its specification root.
+开展工作前请先阅读[规范指南](spec/README.md)，再查阅受影响的[当前系统契约](spec/current/README.md)与特性记录。本仓库以 `spec/` 作为规范根目录。
 
-- Put new features and changes to public behavior, compatibility or recovery in `spec/features/YYYY-MM-DD-short-name/spec.md` before implementation. Record scope, acceptance criteria and open decisions. Use `Draft`, `Approved`, `Implemented` or `Superseded`. A user request to implement approves its stated scope. Record the approval date, scope and open items.
-- Update the feature and confirm changes to approved scope or external behavior with the user. Make routine implementation choices within scope directly.
-- After testing, update `spec/current/` with verified behavior before marking a feature `Implemented`. Keep historical evidence in the feature folder, and record the replacement when marking a feature `Superseded`. Resolve code/spec discrepancies explicitly.
+- 凡涉及新功能，或对公开行为、兼容性、恢复机制的变更，应在实现前写入 `spec/features/YYYY-MM-DD-short-name/spec.md`，记录范围、验收标准与待决事项（open decisions）。状态使用 `Draft`、`Approved`、`Implemented` 或 `Superseded`。当用户明确要求实现时，即视为批准其声明的范围；需记录批准日期、批准范围与未决事项。
+- 如需调整已批准的范围或外部行为，须先更新对应特性规范并与用户确认；已批准范围内的常规实现细节可直接推进。
+- 测试完成后，先将已验证的行为更新到 `spec/current/`，再将特性标记为 `Implemented`。历史证据保留在特性目录中；将特性标记为 `Superseded` 时需注明替代方案。若发现代码与规范不一致，需显式梳理并解决。
 
-After completing each task, create a Git commit containing its changes before reporting completion. Keep the commit scoped to that task.
+每完成一项任务后，必须在汇报完成前创建一个包含该任务变更的 Git commit，并保持提交范围聚焦于当前任务。
 
-## Licensing and security
+## 许可与安全
 
-- Release HomeFerry source under MIT. Verify third-party code and data licenses at the exact revision and preserve required notices. Reference Xiaomi's official integration for the design of the personal-use cloud client. Keep restricted Xiaomi integration code and post-v0.7.37 project-owned `mihome-pc-unofficial` code out of HomeFerry.
-- Treat API permission separately from source licensing. Validate standalone QR approval with a consenting account. Respect authorization scopes, MFA, access controls, TLS and rate limits. Review commercial API terms when distribution becomes a goal.
-- Own the HAP accessory server and bridge identity model. Use `hap-rs` and `homecore-hap` as references and maintained libraries for cryptographic primitives.
-- Keep credentials, keys and household data out of logs, fixtures and Git. Bind unauthenticated management surfaces to loopback. Protect future remote management with authentication and transport security.
-- Bound timeouts, queues and retries. Handle shutdown, offline devices and stale state explicitly. Preserve established HomeKit identities on restarts and topology changes.
+- HomeFerry 源码基于 MIT 协议发布。引入第三方代码和数据时，必须在精确 revision 上核验其许可证并保留所需声明。个人账号云端客户端的设计可参考小米官方集成；严禁将受限的小米集成代码以及 v0.7.37 之后项目自有的 `mihome-pc-unofficial` 代码引入 HomeFerry。
+- 将 API 权限与源码许可证区分看待。仅使用经用户同意的账号验证独立二维码登录流程；遵守授权范围（scope）、MFA、访问控制、TLS 与限流要求。若后续面向公开分发，需重新评估商业 API 条款。
+- 由 HomeFerry 自行实现并维护 HAP accessory server 与桥接身份模型。可参考 `hap-rs` 与 `homecore-hap` 的设计，密码学原语使用持续维护的成熟库。
+- 严禁将凭据、密钥与家庭隐私数据写入日志、测试 fixture 或 Git。未鉴权的管理接口必须绑定到 loopback；未来若支持远程管理，必须先具备身份认证与传输安全保护。
+- 对超时、队列与重试设置明确边界；显式处理优雅停机、离线设备与过期状态（stale state）；在服务重启和拓扑变更时保持已建立的 HomeKit 身份标识不变。
 
-## Checks
+## 检查与验证
 
-Use native Windows for local development and validation. CI verifies Windows and Linux. Keep the production dashboard real-account-only; isolate synthetic provider data in automated tests.
+本地开发与验证使用原生 Windows，CI 同时验证 Windows 与 Linux。生产环境控制台仅连接真实账号；自动化测试中的模拟供应商数据必须严格隔离。
 
-Run `lefthook install` once per clone. The pre-commit hook checks Rust formatting for the service and the isolated HAP probe.
+每个克隆仓库只需执行一次 `lefthook install`，其 pre-commit hook 会检查主服务与隔离 HAP probe 的 Rust 代码格式。
 
 ```sh
 cargo fmt --all -- --check
@@ -37,4 +37,4 @@ cargo test --locked --workspace
 cargo build --locked --release
 ```
 
-Use synthetic fixtures and local mock servers for protocol and mapping tests. Record hardware and live-account acceptance separately from automated results. Check links and `git diff --check` for documentation-only changes. See the [validation guide](spec/current/validation.md) for verification scope and recorded evidence.
+协议与设备映射测试应使用合成 fixture 与本地 mock server；真实硬件与实网账号的验收记录需与自动化测试结果分开保存。纯文档变更请检查链接有效性并执行 `git diff --check`。验证范围与历史证据详见[验证指南](spec/current/validation.md)。

@@ -1,5 +1,5 @@
 <h1 align="center">HomeFerry</h1>
-<p align="center">Bridge Xiaomi Home devices into Apple Home with a standalone Rust service.</p>
+<p align="center">用独立的 Rust 服务，将米家（Xiaomi Home）设备轻量桥接到 Apple Home。</p>
 
 <p align="center">
   <a href="https://github.com/dameng324/HomeFerry/actions/workflows/rust.yml"><img alt="Windows and Linux CI" src="https://github.com/dameng324/HomeFerry/actions/workflows/rust.yml/badge.svg"></a>
@@ -8,27 +8,31 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> · <a href="#device-support">Devices</a> · <a href="spec/current/homekit-bridge.md">HomeKit setup</a> · <a href="spec/current/deployment.md">Deployment</a>
+  简体中文 · <a href="README.en.md">English</a>
 </p>
 
-## What HomeFerry does
+<p align="center">
+  <a href="#快速开始">快速开始</a> · <a href="#设备支持">设备支持</a> · <a href="spec/current/homekit-bridge.md">HomeKit 配置</a> · <a href="spec/current/deployment.md">部署文档</a>
+</p>
 
-- Scan a Xiaomi-hosted QR code to load your homes, rooms and devices into a local web dashboard.
-- Use supported device controls in the browser and choose which accessories to bridge. The selection toggle lists the features a model can expose to Apple Home.
-- Pair the native HomeKit IP bridge on your LAN. HomeFerry stores accessory identities and pairings in its private state directory.
+## HomeFerry 能做什么
+
+- 通过米家 App 扫描二维码授权，将你的家庭、房间与设备列表加载到本地 Web 控制台。
+- 在浏览器中直接控制已支持的设备，并自由勾选要桥接的配件；勾选开关会展示该型号可暴露给 Apple Home 的能力预览。
+- 在局域网内配对原生 HomeKit IP 桥接器。HomeFerry 会将配件身份与配对信息持久化保存在私有状态目录中。
 
 ```mermaid
 flowchart LR
-    Xiaomi["Xiaomi Home"] <-->|"Signed regional requests"| Ferry["HomeFerry"]
-    Ferry <-->|"Native HomeKit IP"| Apple["Apple Home"]
-    Browser["Local web dashboard"] <-->|"Loopback HTTP"| Ferry
+    Xiaomi["米家 (Xiaomi Home)"] <-->|"区域签名请求"| Ferry["HomeFerry"]
+    Ferry <-->|"原生 HomeKit IP"| Apple["Apple Home"]
+    Browser["本地 Web 控制台"] <-->|"Loopback HTTP"| Ferry
 ```
 
-## Quick start
+## 快速开始
 
 ### Windows
 
-Install stable Rust with the MSVC toolchain and Visual Studio C++ Build Tools. The frontend build uses Node.js 22.12 or newer.
+安装 stable Rust（MSVC 工具链）与 Visual Studio C++ Build Tools，前端构建需要 Node.js 22.12 或更高版本。
 
 ```powershell
 npm ci --prefix web
@@ -36,39 +40,41 @@ npm run build --prefix web
 cargo run --locked --release
 ```
 
-Open `http://127.0.0.1:8080/`, choose **Connections**, and scan the Xiaomi QR code. Open **Devices** to refresh the list and select accessories. Set up the HAP listener and private setup code to pair the bridge with Apple Home. The release executable embeds the dashboard and runs on its own. [HomeKit setup](spec/current/homekit-bridge.md)
+打开 `http://127.0.0.1:8080/`，进入 **连接设置** 扫码登录小米账号；切换到 **设备** 刷新设备列表并勾选需要桥接的配件；随后启用 HAP 监听并使用私有配对码将桥接器添加到 Apple 家庭。Release 编译产物已内嵌前端静态资源，可单文件独立运行。[HomeKit 配置](spec/current/homekit-bridge.md)
 
-### Linux with Docker Compose
+<a id="linux-with-docker-compose"></a>
+### Linux（Docker Compose）
 
-### Headless NAS such as flyNAS
+<a id="headless-nas-such-as-flynas"></a>
+### 无头 NAS（如飞牛 NAS）
 
-1. Save [compose.yml](compose.yml) on the NAS. Find its LAN IPv4 address with `ip -4 addr`. In the Compose environment, set both `HOMEFERRY_HAP_ADDRESS` and `HOMEFERRY_BIND_IP` to that address. Set `HOMEFERRY_ADMIN_USER` and `HOMEFERRY_ADMIN_PASSWORD`. Keep the named state volume in the file.
-2. On the NAS, sign in to GHCR with a GitHub account that can read the package and a classic personal access token with `read:packages`.
+1. 将 [compose.yml](compose.yml) 保存到 NAS 上。使用 `ip -4 addr` 查询 NAS 的局域网 IPv4 地址，在 Compose 环境变量中同时将 `HOMEFERRY_HAP_ADDRESS` 与 `HOMEFERRY_BIND_IP` 设为该地址，并设置 `HOMEFERRY_ADMIN_USER` 和 `HOMEFERRY_ADMIN_PASSWORD`，保留其中的命名状态卷（volume）。
+2. 在 NAS 上使用具备包读取权限的 GitHub 账号以及包含 `read:packages` 权限的经典个人访问令牌（PAT）登录 GHCR：
 
    ```sh
    docker login ghcr.io
    docker compose up -d --pull always --wait
    ```
 
-3. From a computer on the same trusted LAN, open `http://NAS_IP:8080/` and sign in with your dashboard account. Check the running version in the sidebar or run `docker compose logs homeferry`. Follow **首次桥接** (First bridge setup) on the overview. If the page is unreachable, check the assigned LAN address, `HOMEFERRY_BIND_IP`, the dashboard port and firewall settings. [NAS troubleshooting](spec/current/deployment.md#nas-dashboard-access)
+3. 在同一受信任局域网的电脑上打开 `http://NAS_IP:8080/` 并使用管理员账号登录。可在侧边栏查看当前版本或执行 `docker compose logs homeferry`。按照总览页中的 **首次桥接** 向导完成配置。若页面无法访问，请核对分配的局域网 IP、`HOMEFERRY_BIND_IP`、控制台端口以及防火墙设置。[NAS 排查指南](spec/current/deployment.md#nas-dashboard-access)
 
-For Linux systems with a local browser, keep the default loopback dashboard and open `http://127.0.0.1:8080/`. The management listener uses HTTP. See the compatibility matrix for platform, network and device evidence. [Deployment settings](spec/current/deployment.md#environment-settings) · [Compatibility](spec/current/compatibility.md)
+对于带本地浏览器的 Linux 系统，可保留默认的 loopback 控制台绑定并访问 `http://127.0.0.1:8080/`。管理监听默认使用 HTTP。平台、网络与设备的已验证范围请参见兼容性矩阵。[部署设置](spec/current/deployment.md#environment-settings) · [兼容性矩阵](spec/current/compatibility.md)
 
-## Device support
+## 设备支持
 
-| Device | Examples of HomeKit features |
+| 设备类型 | HomeKit 能力示例 |
 | --- | --- |
-| Aqara wall switches and Yeelight lamps | Power, with model-specific brightness and color temperature |
-| Aqara curtains and Xiaomi air conditioners | Curtain position and native thermostat controls |
-| Aqara contact, MiaoMiaoCe climate and Xiaomi presence sensors | Contact, temperature, humidity, occupancy and illuminance |
-| P8 fan and M2 purifier | Discrete speed and swing, purifier modes, air quality and filter life |
-| M1 Super airer and Viomi V1 bath heater | Separate airer lift and light accessories, and bath heater lighting |
+| Aqara 墙壁开关与 Yeelight 灯具 | 开关，以及按型号声明支持的亮度与色温调节 |
+| Aqara 窗帘与小米空调 | 窗帘开度控制与原生恒温器（Thermostat）控制 |
+| Aqara 门窗、秒秒测温湿度与小米人在传感器 | 门窗接触、温度、湿度、占用状态与光照度 |
+| P8 直流变频风扇与 M2 空气净化器 | 档位风速与摇头、净化模式、空气质量与滤芯寿命 |
+| M1 Super 晾衣架与云米 V1 浴霸 | 独立的晾衣架升降与照明配件，以及浴霸灯光控制 |
 
-The dashboard also covers model-specific appliance features such as vacuum docking, TV and speaker volume, and laundry settings. Check the mapping contract for supported model revisions and the controls each integration exposes. [HomeKit device support](spec/current/xiaomi-homekit.md) · [Dashboard controls](spec/current/dashboard.md)
+Web 控制台同时支持部分型号专属的家电控制（如扫地机回充、电视/音箱音量与洗衣机参数）。各型号修订版与具体暴露的控制能力请查看映射契约。[HomeKit 设备支持](spec/current/xiaomi-homekit.md) · [控制台控制说明](spec/current/dashboard.md)
 
-## Development
+## 开发与构建
 
-Run `lefthook install` once per clone to enable formatting checks on commit.
+每个克隆仓库首次开发前请先执行 `lefthook install` 以启用提交前格式检查。
 
 ```sh
 npm test --prefix web
@@ -79,6 +85,6 @@ cargo test --locked --workspace
 cargo build --locked --release
 ```
 
-See the specs and acceptance checklist for live device and controller verification. Git version tags trigger the Linux image workflow. [Specifications](spec/README.md) · [Acceptance checklist](docs/mvp-testing.md) · [Container releases](spec/current/deployment.md#container-releases)
+真机与 Apple Home 控制端验收流程请参见规范与测试清单；推送 Git 版本标签将自动触发 Linux 容器镜像发布。[规范目录](spec/README.md) · [验收清单](docs/mvp-testing.md) · [容器发布说明](spec/current/deployment.md#container-releases)
 
-HomeFerry is released under the [MIT license](LICENSE).
+HomeFerry 基于 [MIT 许可证](LICENSE)开源。
