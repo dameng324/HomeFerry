@@ -1,7 +1,7 @@
 mod live;
-pub(crate) use live::{
-    bridge_candidate, bridge_profile, describe_profile, profile_accessory_count,
-};
+pub(crate) use live::{bridge_candidate, bridge_profile, describe_mapping, project};
+
+pub(crate) const MAX_ACCESSORIES: usize = 150;
 mod model;
 mod pairing;
 mod setup_qr;

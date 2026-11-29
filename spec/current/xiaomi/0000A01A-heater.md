@@ -1,12 +1,12 @@
 # Heater · `0000A01A`
 
-Candidate dedicated heater control. Ambient temperature can publish today.
+支持将符合条件的取暖器发布为仅提供关闭与加热的 Thermostat。已用 `zhimi.heater.mc2` revision 1 的公开规格和模拟控制验证。
 
 [Xiaomi device index](device-capabilities.md) · [Thermostat reference](../homekit/4A-Thermostat.md) · [HeaterCooler reference](../homekit/BC-HeaterCooler.md) · [TemperatureSensor](../homekit/8A-TemperatureSensor.md)
 
 ## HomeFerry capability rules
 
-The public instance tables identify the controls and observations to verify for this device type. The [bridge mapping contract](../xiaomi-homekit.md) defines the currently published capabilities.
+需要可读写的 `heater.on`、具备有效摄氏范围的可读写目标温度和明确的环境温度读数。HomeKit 设定温度使用设备可用步长。 [桥接契约](../xiaomi-homekit.md)
 
 ## Public model profiles
 

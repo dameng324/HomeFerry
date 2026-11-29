@@ -18,6 +18,9 @@ Match the exact Xiaomi model and MIoT instance revision. Verify current eligibil
 | Model | Dashboard | Apple Home | Evidence |
 | --- | --- | --- | --- |
 | `yeelink.light.ceiling1`, revision 1 | Power, brightness, color temperature and declared modes | Power, brightness and color temperature | Public instance and light range tests. [Light profile](xiaomi/0000A001-light.md) |
+| `yeelink.light.color2`，revision 1 | 电源、亮度、色温及支持的模式 | 电源、亮度、色温、Hue 和 Saturation | 公开规格与独立控制器模拟读写及通知。 [灯型规格](xiaomi/0000A001-light.md) |
+| `zhimi.humidifier.ca4`，revision 1 | 网页专用控制按型号 | 加湿器电源、当前和目标湿度 | 公开规格与独立控制器模拟读写及通知。 [加湿器规格](xiaomi/0000A00E-humidifier.md) |
+| `zhimi.heater.mc2`，revision 1 | 网页专用控制按型号 | 取暖器开关、温度和设定温度 | 公开规格与独立控制器模拟读写及通知。 [取暖器规格](xiaomi/0000A01A-heater.md) |
 | `mrbond.airer.m1super`, revision 1 | Lift and light controls | Separate lift and light accessories | Public instance and software test for split accessory identity. [Airer profile](xiaomi/0000A00D-airer.md) · [Split accessory tests](../features/2026-11-26-airer-separate-homekit-accessories/spec.md) |
 | `dreame.vacuum.p2041`, revision 1 | Mode, Start, Stop and other declared vacuum controls | Dashboard only | Model registry and signed provider fixture. [Registry](../../web/src/appliance-models.json) · [Fixture verification](../features/2026-11-26-dashboard-curtain-appliance-controls/spec.md#verification) |
 | `lumi.lock.acn02`, revision 1 | Model-specific controls require confirmation | Unavailable in the current bridge | Public instance documents lock events and battery data. [Lock profile](xiaomi/0000A038-lock.md) |

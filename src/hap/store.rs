@@ -203,20 +203,24 @@ impl Store {
         fingerprint: [u8; 32],
     ) -> Result<BTreeMap<u64, Mapped>, StoreError> {
         self.edit(move |state| {
+            if devices.len() >= super::MAX_ACCESSORIES {
+                return Err(StoreError::Full);
+            }
             let mut layout = BTreeMap::new();
             for device in devices {
                 let key = allocation_key(&device);
                 let aid = if let Some(aid) = state.allocations.get(key.as_ref()) {
                     *aid
                 } else {
-                    if state.allocations.len() >= 4096 {
-                        return Err(StoreError::Full);
-                    }
-                    let aid = 4 + state.allocations.len() as u64;
+                    let aid = (state.allocations.len() as u64)
+                        .checked_add(4)
+                        .ok_or(StoreError::Full)?;
                     state.allocations.insert(key.into_owned(), aid);
                     aid
                 };
-                layout.insert(aid, device);
+                if layout.insert(aid, device).is_some() {
+                    return Err(StoreError::Full);
+                }
             }
             if state.catalog_hash != fingerprint {
                 state.catalog_hash = fingerprint;
@@ -340,7 +344,9 @@ fn new_setup_code() -> io::Result<Zeroizing<String>> {
 }
 
 pub(super) fn allocation_key(device: &Mapped) -> Cow<'_, str> {
-    if device.airer_light {
+    if let Some((channel, generation)) = device.relay_identity {
+        Cow::Owned(format!("relay/{channel}/{generation}/{}", device.key))
+    } else if device.airer_light {
         Cow::Owned(format!("airer-light/{}", device.key))
     } else {
         Cow::Borrowed(&device.key)
@@ -349,17 +355,14 @@ pub(super) fn allocation_key(device: &Mapped) -> Cow<'_, str> {
 
 fn valid(state: &DiskState) -> bool {
     state.revision != 0
-        && state.allocations.len() <= 4096
-        && state.allocations.values().copied().collect::<BTreeSet<_>>()
-            == (4..4 + state.allocations.len() as u64).collect()
-        && state.layout.len() <= 2 * crate::miot::MAX_SELECTION
         && state
-            .layout
+            .allocations
             .values()
-            .map(|device| &device.key)
+            .copied()
             .collect::<BTreeSet<_>>()
-            .len()
-            <= crate::miot::MAX_SELECTION
+            .into_iter()
+            .eq(4..4 + state.allocations.len() as u64)
+        && state.layout.len() < super::MAX_ACCESSORIES
         && (state.catalog_link.is_some() || state.layout.is_empty())
         && state.layout.iter().all(|(aid, device)| {
             state.allocations.get(allocation_key(device).as_ref()) == Some(aid)

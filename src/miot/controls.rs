@@ -23,6 +23,18 @@ pub(crate) enum ControlGroup {
         modes: Mode,
         limits: Setpoint,
     },
+    Heater {
+        power: Property,
+        temperature: Property,
+        setpoint: Property,
+        limits: Setpoint,
+    },
+    Humidifier {
+        power: Property,
+        humidity: Property,
+        setpoint: Property,
+        limits: Setpoint,
+    },
     Fan {
         power: Property,
         speed: Property,
@@ -37,6 +49,38 @@ pub(crate) enum ControlGroup {
 }
 
 impl ControlGroup {
+    pub(crate) fn thermostat(&self) -> Option<Thermostat<'_>> {
+        match self {
+            Self::AirConditioner {
+                power,
+                mode,
+                temperature,
+                setpoint,
+                modes,
+                limits,
+            } => Some(Thermostat {
+                power,
+                mode: Some((mode, *modes)),
+                temperature,
+                setpoint,
+                limits: *limits,
+            }),
+            Self::Heater {
+                power,
+                temperature,
+                setpoint,
+                limits,
+            } => Some(Thermostat {
+                power,
+                mode: None,
+                temperature,
+                setpoint,
+                limits: *limits,
+            }),
+            _ => None,
+        }
+    }
+
     pub(crate) fn properties(&self) -> Vec<&Property> {
         match self {
             Self::Curtain {
@@ -52,6 +96,18 @@ impl ControlGroup {
                 setpoint,
                 ..
             } => vec![power, mode, temperature, setpoint],
+            Self::Heater {
+                power,
+                temperature,
+                setpoint,
+                ..
+            } => vec![power, temperature, setpoint],
+            Self::Humidifier {
+                power,
+                humidity,
+                setpoint,
+                ..
+            } => vec![power, humidity, setpoint],
             Self::Fan {
                 power,
                 speed,
@@ -85,6 +141,18 @@ impl ControlGroup {
                 setpoint,
                 ..
             } => vec![power, mode, temperature, setpoint],
+            Self::Heater {
+                power,
+                temperature,
+                setpoint,
+                ..
+            } => vec![power, temperature, setpoint],
+            Self::Humidifier {
+                power,
+                humidity,
+                setpoint,
+                ..
+            } => vec![power, humidity, setpoint],
             Self::Fan {
                 power,
                 speed,
@@ -98,6 +166,14 @@ impl ControlGroup {
             property.did = did.into();
         }
     }
+}
+
+pub(crate) struct Thermostat<'a> {
+    pub(crate) power: &'a Property,
+    pub(crate) mode: Option<(&'a Property, Mode)>,
+    pub(crate) temperature: &'a Property,
+    pub(crate) setpoint: &'a Property,
+    pub(crate) limits: Setpoint,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -153,7 +229,11 @@ pub(crate) struct Setpoint {
 
 impl Setpoint {
     pub(super) fn from_property(property: &SpecProperty) -> Option<Self> {
-        if property.unit.as_deref() != Some("celsius") {
+        Self::from_unit(property, "celsius")
+    }
+
+    fn from_unit(property: &SpecProperty, unit: &str) -> Option<Self> {
+        if property.unit.as_deref() != Some(unit) {
             return None;
         }
         let integer = integer(property);
@@ -267,6 +347,24 @@ pub(super) fn resolve(spec: &Spec, capabilities: &[Capability]) -> Option<Contro
     match device {
         "curtain" => curtain(service),
         "air-conditioner" => air_conditioner(service, capabilities),
+        "heater" => {
+            let target = field(service, "target-temperature", true)?;
+            Some(ControlGroup::Heater {
+                power: boolean_field(service, "on")?,
+                temperature: unique_reading(capabilities, Role::Temperature)?,
+                setpoint: key(service, target),
+                limits: Setpoint::from_property(target)?,
+            })
+        }
+        "humidifier" => {
+            let target = field(service, "target-humidity", true)?;
+            Some(ControlGroup::Humidifier {
+                power: boolean_field(service, "on")?,
+                humidity: unique_reading(capabilities, Role::Humidity)?,
+                setpoint: key(service, target),
+                limits: Setpoint::from_unit(target, "percentage")?.clipped(0.0, 100.0)?,
+            })
+        }
         "fan" if spec.urn == P8 => {
             let speed = field(service, "fan-level", true)?;
             let [low, medium, high] = codes(speed, ["Level1", "Level2", "Level3"])?;
@@ -288,6 +386,12 @@ pub(super) fn resolve(spec: &Spec, capabilities: &[Capability]) -> Option<Contro
         }
         _ => None,
     }
+}
+
+fn unique_reading(capabilities: &[Capability], role: Role) -> Option<Property> {
+    let mut readings = capabilities.iter().filter(|cap| cap.role == role);
+    let property = readings.next()?.property.clone();
+    readings.next().is_none().then_some(property)
 }
 
 fn curtain(service: &Service) -> Option<ControlGroup> {

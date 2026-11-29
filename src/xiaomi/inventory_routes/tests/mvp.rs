@@ -9,6 +9,7 @@ use hap_transport::{HapConnection, SecureSession};
 use super::*;
 
 mod appliances;
+mod bridge_scale;
 mod room_devices;
 
 const KINDS: &[&str] = &[
@@ -462,21 +463,37 @@ async fn provider(State(state): State<Arc<Provider>>, request: Request<Body>) ->
 }
 
 async fn choose(app: &Router, id: &str, selected: bool) {
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/api/miot/inventory/select")
-                .header(header::HOST, HOST)
-                .header(header::ORIGIN, ORIGIN)
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(format!("id={id}&selected={selected}")))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let status = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/api/miot/inventory/select")
+                        .header(header::HOST, HOST)
+                        .header(header::ORIGIN, ORIGIN)
+                        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                        .body(Body::from(format!("id={id}&selected={selected}")))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            if status != StatusCode::CONFLICT
+                || !to_bytes(response.into_body(), 4096)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("桥接选择操作超时");
+    assert_eq!(status, StatusCode::SEE_OTHER);
 }
 
 async fn launch(

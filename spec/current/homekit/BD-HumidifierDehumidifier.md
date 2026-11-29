@@ -1,6 +1,6 @@
 # HumidifierDehumidifier · `BD`
 
-HAP service UUID `000000BD-0000-1000-8000-0026BB765291`. Candidate service.
+HAP 服务 UUID 为 `000000BD-0000-1000-8000-0026BB765291`，用于符合条件的米家加湿器。
 
 [HomeKit service index](device-capabilities.md) · [Xiaomi humidifiers](../xiaomi/0000A00E-humidifier.md)
 
@@ -14,6 +14,8 @@ HAP service UUID `000000BD-0000-1000-8000-0026BB765291`. Candidate service.
 | CurrentRelativeHumidity | `10` | `float` | `pr,ev` | min `0`, max `100`, step `1`, unit `percentage` |
 
 ## Mapping notes
+
+HomeFerry 对兼容的米家加湿器发布 `Active`、当前和目标状态、当前湿度，以及 `RelativeHumidityHumidifierThreshold`。目标状态固定为加湿。电源开启时按当前湿度是否达到设定值显示待机或加湿。设定值使用设备提供的范围和步长。
 
 CurrentRelativeHumidity and one or both target thresholds describe distinct readings and settings. Limit TargetHumidifierDehumidifierState to supported operating modes. WaterLevel represents a percentage only after model-specific scaling is established.
 

@@ -182,7 +182,7 @@ fn cloud_error(error: inventory::Error) -> (StatusCode, &'static str) {
     match error {
         inventory::Error::Unauthorized => (StatusCode::UNAUTHORIZED, "inventory_unauthorized"),
         inventory::Error::Forbidden => (StatusCode::FORBIDDEN, "inventory_forbidden"),
-        inventory::Error::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+        inventory::Error::RateLimited(_) => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
         inventory::Error::Unavailable => (StatusCode::BAD_GATEWAY, "provider_unavailable"),
         inventory::Error::Incomplete => (StatusCode::BAD_GATEWAY, "incomplete_inventory"),
         inventory::Error::Limit => (StatusCode::BAD_GATEWAY, "inventory_limit"),

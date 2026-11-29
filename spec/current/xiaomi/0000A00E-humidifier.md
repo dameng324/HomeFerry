@@ -1,12 +1,12 @@
 # Humidifier · `0000A00E`
 
-Candidate device control. Qualifying humidity and temperature readings can publish today.
+支持将符合条件的加湿器发布为 HumidifierDehumidifier。已用 `zhimi.humidifier.ca4` revision 1 的公开规格和模拟控制验证。
 
 [Xiaomi device index](device-capabilities.md) · [HumidifierDehumidifier](../homekit/BD-HumidifierDehumidifier.md) · [HumiditySensor](../homekit/82-HumiditySensor.md)
 
 ## HomeFerry capability rules
 
-The public instance tables identify the controls and observations to verify for this device type. The [bridge mapping contract](../xiaomi-homekit.md) defines the currently published capabilities.
+需要可读写的 `humidifier.on`、可读写的百分比目标湿度和明确的环境湿度读数。目标湿度按设备声明范围与步长写入。目标模式固定为加湿。 [桥接契约](../xiaomi-homekit.md)
 
 ## Public model profiles
 

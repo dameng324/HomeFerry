@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeSet,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use reqwest::{Client, StatusCode, header};
@@ -28,7 +28,7 @@ pub(crate) struct Cloud {
 pub(crate) enum Error {
     Unauthorized,
     Forbidden,
-    RateLimited,
+    RateLimited(Option<Duration>),
     Unavailable,
     Incomplete,
     Limit,
@@ -238,7 +238,20 @@ impl Request<'_> {
             StatusCode::OK => (),
             StatusCode::UNAUTHORIZED => return Err(Error::Unauthorized),
             StatusCode::FORBIDDEN => return Err(Error::Forbidden),
-            StatusCode::TOO_MANY_REQUESTS => return Err(Error::RateLimited),
+            StatusCode::TOO_MANY_REQUESTS => {
+                let delay = response
+                    .headers()
+                    .get(header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| {
+                        value.parse().ok().map(Duration::from_secs).or_else(|| {
+                            httpdate::parse_http_date(value)
+                                .ok()
+                                .and_then(|date| date.duration_since(SystemTime::now()).ok())
+                        })
+                    });
+                return Err(Error::RateLimited(delay));
+            }
             _ => return Err(Error::Unavailable),
         }
         if response

@@ -41,7 +41,6 @@ pub(crate) use device_controls::{
 };
 pub(crate) use light::LightLevel;
 
-pub(crate) const MAX_SELECTION: usize = 24;
 pub(crate) const SPEC_URL: &str = "https://miot-spec.org/miot-spec-v2/instance";
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
@@ -71,6 +70,7 @@ pub(crate) enum Kind {
     Illuminance,
     AirQuality,
     Filter,
+    RelayFan,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -80,6 +80,7 @@ pub(crate) enum Role {
     Humidity,
     Brightness,
     ColorTemperature,
+    Rgb,
     Contact,
     Occupancy,
     Illuminance,
@@ -103,6 +104,30 @@ pub(crate) struct Device {
     pub(crate) name: String,
     pub(crate) urn: String,
     pub(crate) switch_channel: Option<u16>,
+    pub(crate) mapping: BridgeMapping,
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RelayType {
+    #[default]
+    Switch,
+    Lightbulb,
+    Outlet,
+    Fan,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct RelayMapping {
+    pub(crate) kind: RelayType,
+    pub(crate) hidden: bool,
+    pub(crate) generation: u64,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(crate) struct BridgeMapping {
+    pub(crate) channels: std::collections::BTreeMap<u16, RelayMapping>,
+    pub(crate) base_generation: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -115,6 +140,8 @@ pub(crate) struct Mapped {
     pub(crate) controls: Option<ControlGroup>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) airer_light: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) relay_identity: Option<(u16, u64)>,
 }
 
 #[derive(Clone, Default)]
@@ -293,6 +320,21 @@ fn parse(body: &[u8], urn: &str) -> Result<Profile, ()> {
                 (Some("light"), Some("color-temperature"), _) if has_light_power && writable => {
                     (Kind::Light, Role::ColorTemperature, true)
                 }
+                (Some("light"), Some("color"), _)
+                    if has_light_power
+                        && writable
+                        && prop.format == "uint32"
+                        && prop.unit.as_deref() == Some("rgb")
+                        && prop.range.as_ref().and_then(Value::as_array).is_some_and(
+                            |bounds| {
+                                matches!(bounds.as_slice(), [min, max, step]
+                                if matches!(min.as_f64(), Some(0.0 | 1.0))
+                                && max.as_f64() == Some(16_777_215.0) && step.as_f64() == Some(1.0))
+                            },
+                        ) =>
+                {
+                    (Kind::Light, Role::Rgb, true)
+                }
                 (Some("light"), Some("on"), _) if has_light_power => {
                     (Kind::Light, Role::Power, true)
                 }
@@ -423,6 +465,10 @@ pub(crate) fn normalize(role: Role, value: Value) -> Option<Value> {
             .filter(|n| n.is_finite())
             .map(|n| serde_json::json!(n)),
         Role::Brightness | Role::ColorTemperature => None,
+        Role::Rgb => value
+            .as_u64()
+            .filter(|&value| value <= 0xff_ff_ff)
+            .map(Value::from),
         Role::Humidity | Role::FilterLife => value
             .as_f64()
             .filter(|n| (0.0..=100.0).contains(n))

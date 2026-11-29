@@ -39,11 +39,11 @@ Pages use `<device-type-id>-<name>.md`, such as `0000A004-air-conditioner.md`. B
 | `0000A007` | [Air purifier](0000A007-air-purifier.md) | Zhimi M2 power, modes, filter life, air quality, temperature and humidity. |
 | `0000A00A` | [Temperature and humidity sensor](0000A00A-temperature-humidity-sensor.md) | Qualifying separate and environment readings, and combined readings from MiaoMiaoCe T1 and T9. |
 | `0000A00C` | [Curtain](0000A00C-curtain.md) | One WindowCovering from a compatible position and movement service. |
-| `0000A00E` | [Humidifier](0000A00E-humidifier.md) | Candidate device control. Qualifying humidity and temperature readings can publish today. |
+| `0000A00E` | [加湿器](0000A00E-humidifier.md) | 支持符合条件的开关、当前湿度与目标湿度。 |
 | `0000A014` | [Motion sensor](0000A014-motion-sensor.md) | Candidate state and event mapping. |
 | `0000A016` | [Contact sensor](0000A016-magnet-sensor.md) | Aqara AQ2 contact state. |
 | `0000A0BF` | [Occupancy sensor](0000A0BF-occupancy-sensor.md) | Xiaomi 03 presence and illuminance. |
-| `0000A01A` | [Heater](0000A01A-heater.md) | Candidate dedicated heater control. Ambient temperature can publish today. |
+| `0000A01A` | [取暖器](0000A01A-heater.md) | 支持符合条件的关闭、加热、当前温度和目标温度。 |
 | `0000A01C` | [Camera](0000A01C-camera.md) | Candidate camera control and streaming integration. |
 | `0000A021` | [Remote control and wireless button](0000A021-remote-control.md) | Candidate event-driven button mapping. |
 | `0000A038` | [Lock](0000A038-lock.md) | Candidate state and authorized command mapping. |

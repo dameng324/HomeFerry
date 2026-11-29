@@ -415,18 +415,20 @@ async fn standalone_qr_confirms_only_in_the_initiating_browser_and_bridges_after
     };
     let scope = device.key.split_once('/').unwrap().0.to_owned();
     let rows = bridge.read(scope, vec![key.clone()]).await.ok().unwrap();
-    assert_eq!(rows[0].value, Some(json!(true)));
+    assert_eq!(rows[0].0.value, Some(json!(true)));
     let acknowledged = bridge
         .write_properties(
             device.key.clone(),
             device.urn.clone(),
             vec![(key.clone(), json!(false))],
+            None,
+            0,
         )
         .await
         .ok();
     assert_eq!(acknowledged, Some(1));
     let rejected = bridge
-        .write_properties(device.key, device.urn, vec![(key, json!(false))])
+        .write_properties(device.key, device.urn, vec![(key, json!(false))], None, 0)
         .await
         .ok();
     assert_eq!(rejected, Some(0));

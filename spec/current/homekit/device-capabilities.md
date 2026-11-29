@@ -10,12 +10,12 @@ Type codes are hexadecimal HAP short UUIDs. For example, service `43` expands to
 | --- | --- | --- |
 | `3E` | [AccessoryInformation](3E-AccessoryInformation.md) | Published on every accessory. |
 | `41` | [GarageDoorOpener](41-GarageDoorOpener.md) | Candidate service. |
-| `43` | [Lightbulb](43-Lightbulb.md) | Published with optional Brightness and ColorTemperature. |
+| `43` | [Lightbulb](43-Lightbulb.md) | 可选亮度、色温、色相和饱和度。 |
 | `44` | [LockManagement](44-LockManagement.md) | Candidate control service. |
 | `45` | [LockMechanism](45-LockMechanism.md) | Candidate lock state and control service. |
 | `47` | [Outlet](47-Outlet.md) | Published for qualifying outlet services. |
 | `49` | [Switch](49-Switch.md) | Published for qualifying relay channels. |
-| `4A` | [Thermostat](4A-Thermostat.md) | Published for qualifying air conditioners. |
+| `4A` | [Thermostat](4A-Thermostat.md) | 支持符合条件的空调和取暖器。 |
 | `80` | [ContactSensor](80-ContactSensor.md) | Published for Aqara AQ2. |
 | `82` | [HumiditySensor](82-HumiditySensor.md) | Published for qualifying relative-humidity observations. |
 | `84` | [LightSensor](84-LightSensor.md) | Published for Xiaomi 03. |
@@ -31,7 +31,7 @@ Type codes are hexadecimal HAP short UUIDs. For example, service `43` expands to
 | `BA` | [FilterMaintenance](BA-FilterMaintenance.md) | Published for Zhimi M2. |
 | `BB` | [AirPurifier](BB-AirPurifier.md) | Published for Zhimi M2. |
 | `BC` | [HeaterCooler](BC-HeaterCooler.md) | Candidate service for independently active heater or cooler controls. |
-| `BD` | [HumidifierDehumidifier](BD-HumidifierDehumidifier.md) | Candidate service. |
+| `BD` | [HumidifierDehumidifier](BD-HumidifierDehumidifier.md) | 支持符合条件的加湿器电源与湿度设定。 |
 | `D0` | [Valve](D0-Valve.md) | Candidate service. |
 | `110` | [CameraRTPStreamManagement](110-CameraRTPStreamManagement.md) | Candidate stream service. |
 | `121` | [Doorbell](121-Doorbell.md) | Candidate event service. |

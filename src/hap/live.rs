@@ -14,9 +14,10 @@ use super::{
 };
 use crate::{
     miot::{self, Capability, Kind, Mapped, Profile, Role},
-    xiaomi::{Devices, ReadError},
+    xiaomi::{Devices, PollError, ReadError},
 };
 
+mod color;
 mod controls;
 
 use controls::{
@@ -35,6 +36,7 @@ pub(super) struct Live {
     state: RwLock<State>,
     devices: Devices,
     restored_fingerprint: Option<[u8; 32]>,
+    color_commands: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
@@ -42,6 +44,7 @@ struct State {
     layout: BTreeMap<u64, Mapped>,
     observations: BTreeMap<miot::Property, Observation>,
     display_units: BTreeMap<u64, u8>,
+    color_hues: BTreeMap<miot::Property, f64>,
 }
 
 struct Observation {
@@ -57,6 +60,7 @@ pub(super) struct WriteTarget {
     light: bool,
     fan_power: Option<miot::Property>,
     grouped: bool,
+    relay_generation: u64,
 }
 
 pub(super) struct CommandResponse {
@@ -81,6 +85,9 @@ impl WriteTarget {
     pub(super) fn is_grouped(&self) -> bool {
         self.grouped
     }
+    pub(super) fn is_fixed(&self) -> bool {
+        matches!(self.encoding, Encoding::Fixed(_))
+    }
     pub(super) fn encode(&self, value: &Value) -> Option<(Value, Value)> {
         let payload = self.encoding.encode(value)?;
         let response = self
@@ -97,11 +104,28 @@ impl Live {
         layout.retain(|_, device| {
             limit_capabilities(&mut device.capabilities, &mut device.controls);
             bridge_candidate(&device.urn)
-                && supports_primary(&device.urn, &device.capabilities, device.controls.as_ref())
+                && (supports_primary(&device.urn, &device.capabilities, device.controls.as_ref())
+                    || device.relay_identity.is_some_and(|(channel, generation)| {
+                        channel != 0
+                            && generation != 0
+                            && device.capabilities.len() == 1
+                            && device.capabilities[0].role == Role::Power
+                            && matches!(
+                                device.capabilities[0].kind,
+                                Kind::Switch | Kind::Light | Kind::Outlet | Kind::RelayFan
+                            )
+                    })
+                    || (miot::device_type(&device.urn) == Some("switch")
+                        && !device.capabilities.is_empty()
+                        && device
+                            .capabilities
+                            .iter()
+                            .all(|cap| matches!(cap.kind, Kind::Temperature | Kind::Humidity))))
         });
         Self {
             devices,
             restored_fingerprint,
+            color_commands: tokio::sync::Mutex::new(()),
             state: RwLock::new(State {
                 layout,
                 ..State::default()
@@ -135,7 +159,7 @@ impl Live {
                 let chars: Vec<_> = controls::characteristics(group, state.units(aid), |key| state.group_value(group, key)).iter().map(|c| c.json()).collect();
                 services.push(json!({"iid":SERVICE_IID,"type":controls::service_type(group),"primary":true,"characteristics":chars}));
             }
-            for (index, cap) in mapped.capabilities.iter().filter(|cap| cap.level.is_none()).enumerate() {
+            for (index, cap) in mapped.capabilities.iter().filter(|cap| cap.level.is_none() && cap.role != Role::Rgb).enumerate() {
                 let base = iid(cap);
                 let (service, ty, format, meta) = match cap.kind {
                     Kind::Switch => ("49", "25", "bool", json!({})),
@@ -148,8 +172,9 @@ impl Live {
                     Kind::Illuminance => ("84", "6B", "float", json!({"unit":"lux","minValue":0.0001,"maxValue":100000,"minStep":0.0001})),
                     Kind::AirQuality => ("8D", "C6", "float", json!({"minValue":0,"maxValue":1000,"minStep":1})),
                     Kind::Filter => ("BA", "AB", "float", json!({"minValue":0,"maxValue":100,"minStep":1})),
+                    Kind::RelayFan => ("B7", "B0", "uint8", json!({"minValue":0,"maxValue":1,"minStep":1,"valid-values":[0,1]})),
                 };
-                let value = state.value(&cap.property).and_then(|value| exposed_value(cap.role, value));
+                let value = state.value(&cap.property).and_then(|value| exposed_value(cap, value));
                 let mut characteristic = json!({"iid":base+1,"type":ty,"format":format,"perms":if cap.writable { vec!["pr","pw","ev"] } else { vec!["pr","ev"] }});
                 if let (Some(fields), Some(meta)) = (characteristic.as_object_mut(), meta.as_object()) { fields.extend(meta.clone()); }
                 if let Some(value) = &value { characteristic["value"] = value.clone(); }
@@ -164,6 +189,16 @@ impl Live {
                 }
                 if cap.kind == Kind::Light {
                     for adjustment in mapped.capabilities.iter().filter(|candidate| candidate.property.siid == cap.property.siid) {
+                        if adjustment.role == Role::Rgb {
+                            let hs = state.color(&adjustment.property);
+                            for (index, (ty, max, unit)) in [("13", 360, "arcdegrees"), ("2F", 100, "percentage")].into_iter().enumerate() {
+                                let mut item = json!({"iid":iid(adjustment) + 1 + index as u64,"type":ty,"format":"float","perms":["pr","pw","ev"],
+                                    "minValue":0,"maxValue":max,"minStep":1,"unit":unit});
+                                if let Some(hs) = hs { item["value"] = json!(hs[index]); }
+                                chars.push(item);
+                            }
+                            continue;
+                        }
                         let Some(level) = adjustment.level.and_then(HapLightLevel::new) else { continue; };
                         let (min, max) = level.range();
                         let (ty, format, unit) = match adjustment.role {
@@ -194,6 +229,10 @@ impl Live {
             light,
             fan_power: None,
             grouped: light,
+            relay_generation: device
+                .relay_identity
+                .filter(|(channel, _)| *channel != 0)
+                .map_or(0, |(_, generation)| generation),
         };
         if id > SERVICE_IID {
             let group = device.controls.as_ref()?;
@@ -205,8 +244,10 @@ impl Live {
                         let mut target = bind(property, encoding, false);
                         target.grouped = matches!(
                             group,
-                            miot::ControlGroup::Fan { .. } | miot::ControlGroup::Purifier { .. }
-                        );
+                            miot::ControlGroup::Fan { .. }
+                                | miot::ControlGroup::Purifier { .. }
+                                | miot::ControlGroup::Humidifier { .. }
+                        ) && !target.is_fixed();
                         if let miot::ControlGroup::Fan { power, .. } = group
                             && matches!(target.encoding, Encoding::FanSpeed(_))
                         {
@@ -218,13 +259,25 @@ impl Live {
         }
         device.capabilities.iter().find_map(|cap| {
             let base = iid(cap);
+            if cap.role == Role::Rgb {
+                let axis = match id.checked_sub(base) {
+                    Some(1) => color::Component::Hue,
+                    Some(2) => color::Component::Saturation,
+                    _ => return None,
+                };
+                return Some(Some(bind(&cap.property, Encoding::Color(axis), true)));
+            }
             if id == base + 1 || (id == base + 2 && secondary_characteristic(cap.kind).is_some()) {
                 Some((cap.writable && id == base + 1).then(|| {
                     bind(
                         &cap.property,
-                        cap.level
-                            .and_then(HapLightLevel::new)
-                            .map_or(Encoding::Scalar(cap.role), Encoding::LightLevel),
+                        if cap.kind == Kind::RelayFan {
+                            Encoding::Binary
+                        } else {
+                            cap.level
+                                .and_then(HapLightLevel::new)
+                                .map_or(Encoding::Scalar(cap.role), Encoding::LightLevel)
+                        },
                         cap.kind == Kind::Light,
                     )
                 }))
@@ -240,6 +293,7 @@ impl Live {
         payload: Value,
         graph: &Graph,
         source: u64,
+        expires: Option<Instant>,
     ) -> Result<(), ReadError> {
         if matches!(
             target.encoding,
@@ -247,7 +301,7 @@ impl Live {
         ) {
             let count = self
                 .devices
-                .write_lift(target.key, target.urn, target.property, payload)
+                .write_lift(target.key, target.urn, target.property, payload, expires)
                 .await?;
             return if count == 1 {
                 Ok(())
@@ -261,6 +315,8 @@ impl Live {
                 target.key,
                 target.urn,
                 vec![(target.property.clone(), payload.clone())],
+                expires,
+                target.relay_generation,
             )
             .await?;
         if count == 0 {
@@ -275,14 +331,36 @@ impl Live {
         writes: Vec<(u64, WriteTarget, &Value)>,
         graph: &Graph,
         source: u64,
+        expires: Option<Instant>,
     ) -> Option<Result<Vec<CommandResponse>, ReadError>> {
         let (_, first, _) = writes.first()?;
         let (key, urn) = (first.key.clone(), first.urn.clone());
+        let relay_generation = first.relay_generation;
+        let contains_color = writes
+            .iter()
+            .any(|(_, target, _)| matches!(target.encoding, Encoding::Color(_)));
+        let _color = if contains_color {
+            match self.color_commands.try_lock() {
+                Ok(guard) => Some(guard),
+                Err(_) => return Some(Err(ReadError::Busy)),
+            }
+        } else {
+            None
+        };
         let mut seen = BTreeSet::new();
         let mut entries = Vec::new();
+        let mut color_values = Vec::new();
+        let mut color_temperature = false;
         for (iid, target, value) in writes {
-            if !seen.insert(iid) || seen.len() > 3 {
+            if !seen.insert(iid) || seen.len() > if contains_color { 4 } else { 3 } {
                 return None;
+            }
+            if let Encoding::Color(axis) = &target.encoding {
+                color_values.push((iid, *axis, target.property, axis.input(value)?));
+                continue;
+            }
+            if matches!(&target.encoding, Encoding::LightLevel(level) if level.is_temperature()) {
+                color_temperature = true;
             }
             let (payload, response) = target.encode(value)?;
             let (property, order) = match (&target.encoding, payload.as_bool()) {
@@ -295,6 +373,33 @@ impl Live {
                 _ => (target.property, 1),
             };
             entries.push((order, iid, property, payload, response));
+        }
+        let mut hue_write = None;
+        if let Some((_, _, property, _)) = color_values.first() {
+            if color_temperature {
+                return None;
+            }
+            let state = self.state.read().expect("HAP graph lock");
+            let observed = state.color(property);
+            if observed.is_none() && color_values.len() != 2 {
+                return Some(Err(ReadError::Offline));
+            }
+            let mut hs = observed.unwrap_or_default();
+            for &(_, axis, _, value) in &color_values {
+                hs[axis.index()] = value;
+            }
+            let packed = color::pack(hs);
+            let actual = color::unpack(&packed, hs[0])?;
+            hue_write = Some((property.clone(), hs[0]));
+            for (iid, axis, property, _) in color_values {
+                entries.push((
+                    1,
+                    iid,
+                    property,
+                    packed.clone(),
+                    json!(actual[axis.index()]),
+                ));
+            }
         }
         entries.sort_by_key(|(order, ..)| *order);
         let mut commands: Vec<(miot::Property, Value)> = Vec::new();
@@ -313,12 +418,39 @@ impl Live {
         }
         let count = match self
             .devices
-            .write_properties(key, urn, commands.clone())
+            .write_properties(key, urn, commands.clone(), expires, relay_generation)
             .await
         {
             Ok(count) => count,
             Err(error) => return Some(Err(error)),
         };
+        if let Some((property, hue)) = hue_write
+            && let Some((_, value)) = commands
+                .iter()
+                .take(count)
+                .find(|(key, _)| key == &property)
+        {
+            let mut state = self.state.write().expect("HAP graph lock");
+            let previous = state.color(&property);
+            state.color_hues.insert(property.clone(), hue);
+            if previous.is_some_and(|[old_hue, saturation]| saturation == 0.0 && old_hue != hue)
+                && color::unpack(value, hue).is_some_and(|hs| hs[1] == 0.0)
+                && let Some((&aid, cap)) = state.layout.iter().find_map(|(aid, device)| {
+                    device
+                        .capabilities
+                        .iter()
+                        .find(|cap| cap.property == property)
+                        .map(|cap| (aid, cap))
+                })
+            {
+                let _ = graph.changes.send(Change {
+                    aid,
+                    iid: iid(cap) + 1,
+                    value: json!(hue),
+                    source,
+                });
+            }
+        }
         self.update(
             graph,
             commands
@@ -376,6 +508,7 @@ impl Live {
         writes: &[(u64, &Value)],
         graph: &Graph,
         source: u64,
+        expires: Option<Instant>,
     ) -> Option<Result<Vec<CommandResponse>, ReadError>> {
         let (key, urn, plan) = {
             let state = self.state.read().expect("HAP graph lock");
@@ -394,7 +527,7 @@ impl Live {
         tracing::debug!(planned, "HomeKit thermostat provider writes planned");
         let count = match self
             .devices
-            .write_properties(key, urn, plan.commands.clone())
+            .write_properties(key, urn, plan.commands.clone(), expires, 0)
             .await
         {
             Ok(count) => count,
@@ -429,7 +562,9 @@ impl Live {
     pub(super) async fn run(&self, graph: &Graph, store: &Arc<Store>) {
         let mut layout_hash = self.restored_fingerprint;
         let mut next_inventory = Instant::now();
-        let mut next_read = Instant::now();
+        let mut next_read = Some(Instant::now());
+        let mut rate_backoff = Duration::ZERO;
+        let mut last_link = None;
         let mut poll = tokio::time::interval(POLL);
         poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut acknowledgements = self.devices.lift_acknowledgements();
@@ -450,6 +585,11 @@ impl Live {
                 self.devices.inventory().await;
             }
             let link = self.devices.link().await;
+            if link != last_link {
+                last_link = link;
+                next_read = Some(Instant::now());
+                rate_backoff = Duration::ZERO;
+            }
             let Some(chosen) = self.devices.chosen().await else {
                 continue;
             };
@@ -471,38 +611,15 @@ impl Live {
                     );
                     continue;
                 };
-                if let Some(mut profile) = bridge_profile(&device.urn, spec, device.switch_channel)
-                {
-                    profile.attach(&did);
-                    let name = device
-                        .name
-                        .chars()
-                        .filter(|ch| !ch.is_control())
-                        .take(100)
-                        .collect::<String>();
-                    let mut accessory = Mapped {
-                        key: device.key,
-                        urn: device.urn,
-                        name: if name.trim().is_empty() {
-                            "HomeFerry device".into()
-                        } else {
-                            name
-                        },
-                        capabilities: profile.capabilities,
-                        controls: profile.controls,
-                        airer_light: false,
-                    };
-                    if let Some(light) = split_airer_light(&mut accessory) {
-                        mapped.push(light);
-                    }
-                    mapped.push(accessory);
+                if let Some(profile) = bridge_profile(&device.urn, spec, device.switch_channel) {
+                    mapped.extend(project(&device, &did, profile));
                 }
             }
             if self.devices.link().await == link {
                 self.publish(graph, store, mapped, link, &mut layout_hash)
                     .await;
             }
-            if Instant::now() < next_read {
+            if next_read.is_none_or(|next| Instant::now() < next) {
                 continue;
             }
             let Some((scope, keys)) = self.poll_keys() else {
@@ -511,36 +628,55 @@ impl Live {
             if keys.is_empty() {
                 continue;
             }
-            match self.devices.read(scope, keys.clone()).await {
-                Err(ReadError::Busy) => (),
-                Err(ReadError::Offline) => {
+            let poll_started = Instant::now();
+            let observations = self.devices.read(scope, keys.clone()).await;
+            if self.devices.link().await != link {
+                continue;
+            }
+            match observations {
+                Err(PollError::RateLimited(retry_after)) => {
+                    rate_backoff =
+                        (rate_backoff * 2).clamp(Duration::from_secs(30), Duration::from_secs(120));
+                    next_read = Instant::now()
+                        .checked_add(rate_backoff.max(retry_after.unwrap_or_default()));
+                    tracing::warn!("HAP 属性轮询受米家限流");
+                }
+                Err(PollError::Offline) => {
                     tracing::warn!(
                         properties = keys.len(),
                         "HAP cloud property poll failed; backing off"
                     );
-                    next_read = Instant::now() + Duration::from_secs(30);
-                    self.update(graph, keys.into_iter().map(|key| (key, None)), 0)
+                    next_read = Some(Instant::now() + Duration::from_secs(30));
+                    self.update_observations(
+                        graph,
+                        keys.into_iter().map(|key| (key, None, poll_started)),
+                        0,
+                        true,
+                    )
                 }
                 Ok(rows) => {
+                    rate_backoff = Duration::ZERO;
                     let mut values = BTreeMap::new();
-                    for row in rows {
+                    for (row, observed_at) in rows {
                         let value = if row.code == 0 { row.value } else { None };
                         match values.entry(row.key) {
                             std::collections::btree_map::Entry::Vacant(v) => {
-                                v.insert(value);
+                                v.insert((value, observed_at));
                             }
                             std::collections::btree_map::Entry::Occupied(mut v) => {
-                                v.insert(None);
+                                v.insert((None, observed_at));
                             }
                         }
                     }
-                    self.update(
+                    self.update_observations(
                         graph,
                         keys.into_iter().map(|key| {
-                            let value = values.remove(&key).flatten();
-                            (key, value)
+                            let (value, observed_at) =
+                                values.remove(&key).unwrap_or((None, poll_started));
+                            (key, value, observed_at)
                         }),
                         0,
+                        true,
                     );
                 }
             }
@@ -574,7 +710,13 @@ impl Live {
         link: Option<[u8; 16]>,
         previous: &mut Option<[u8; 32]>,
     ) {
-        devices.sort_by(|a, b| (&a.key, a.airer_light).cmp(&(&b.key, b.airer_light)));
+        devices.sort_by(|a, b| {
+            (&a.key, a.airer_light, a.relay_identity).cmp(&(
+                &b.key,
+                b.airer_light,
+                b.relay_identity,
+            ))
+        });
         let shape: Vec<_> = devices
             .iter()
             .map(|d| {
@@ -637,6 +779,7 @@ impl Live {
         );
         state.layout = layout;
         state.observations.retain(|key, _| keys.contains(key));
+        state.color_hues.retain(|key, _| keys.contains(key));
         drop(state);
         *previous = Some(fingerprint);
         graph.topology_changed.send_replace(store.revision());
@@ -648,9 +791,34 @@ impl Live {
         values: impl IntoIterator<Item = (miot::Property, Option<Value>)>,
         source: u64,
     ) {
+        self.update_observations(
+            graph,
+            values
+                .into_iter()
+                .map(|(key, value)| (key, value, Instant::now())),
+            source,
+            false,
+        );
+    }
+
+    fn update_observations(
+        &self,
+        graph: &Graph,
+        values: impl IntoIterator<Item = (miot::Property, Option<Value>, Instant)>,
+        source: u64,
+        from_poll: bool,
+    ) {
         let mut state = self.state.write().expect("HAP graph lock");
         let before = state.group_values();
-        for (property, value) in values {
+        for (property, value, observed_at) in values {
+            if from_poll
+                && state
+                    .observations
+                    .get(&property)
+                    .is_some_and(|value| value.updated > observed_at)
+            {
+                continue;
+            }
             let basic = state.layout.iter().find_map(|(&aid, d)| {
                 d.capabilities
                     .iter()
@@ -683,19 +851,39 @@ impl Live {
                 property,
                 Observation {
                     value: value.clone(),
-                    updated: Instant::now(),
+                    updated: observed_at,
                 },
             );
             let Some((aid, cap)) = basic else {
                 continue;
             };
-            let Some(value) = exposed_value(cap.role, &value) else {
+            if cap.role == Role::Rgb {
+                let remembered = state.color_hues.get(&cap.property).copied().unwrap_or(0.0);
+                let previous = previous
+                    .as_ref()
+                    .filter(|obs| obs.updated.elapsed() < STALE)
+                    .and_then(|obs| color::unpack(&obs.value, remembered));
+                if let Some(hs) = color::unpack(&value, remembered) {
+                    for (index, value) in hs.into_iter().enumerate() {
+                        if previous.is_none_or(|old| old[index] != value) {
+                            let _ = graph.changes.send(Change {
+                                aid,
+                                iid: iid(&cap) + 1 + index as u64,
+                                value: json!(value),
+                                source,
+                            });
+                        }
+                    }
+                }
+                continue;
+            }
+            let Some(value) = exposed_value(&cap, &value) else {
                 continue;
             };
             let old_value = previous
                 .as_ref()
                 .filter(|prior| prior.updated.elapsed() < STALE)
-                .and_then(|prior| exposed_value(cap.role, &prior.value));
+                .and_then(|prior| exposed_value(&cap, &prior.value));
             if old_value.as_ref() == Some(&value) {
                 continue;
             }
@@ -741,10 +929,11 @@ impl State {
 
     fn thermostat(&self, aid: u64) -> Option<&Mapped> {
         self.layout.get(&aid).filter(|device| {
-            matches!(
-                device.controls,
-                Some(miot::ControlGroup::AirConditioner { .. })
-            )
+            device
+                .controls
+                .as_ref()
+                .and_then(miot::ControlGroup::thermostat)
+                .is_some()
         })
     }
     fn value(&self, key: &miot::Property) -> Option<&Value> {
@@ -752,6 +941,13 @@ impl State {
             .get(key)
             .filter(|obs| obs.updated.elapsed() < STALE)
             .map(|obs| &obs.value)
+    }
+
+    fn color(&self, key: &miot::Property) -> Option<[f64; 2]> {
+        color::unpack(
+            self.value(key)?,
+            self.color_hues.get(key).copied().unwrap_or(0.0),
+        )
     }
 
     fn group_value(&self, group: &miot::ControlGroup, key: &miot::Property) -> Option<&Value> {
@@ -816,10 +1012,11 @@ fn secondary_value(kind: Kind, value: &Value) -> Option<Value> {
     }
 }
 
-fn exposed_value(role: Role, value: &Value) -> Option<Value> {
-    match role {
-        Role::Temperature => controls::current_temperature(value),
-        Role::Illuminance => value.as_f64().map(|lux| Value::from(lux.max(0.0001))),
+fn exposed_value(cap: &Capability, value: &Value) -> Option<Value> {
+    match (cap.kind, cap.role) {
+        (Kind::RelayFan, _) => Encoding::Binary.observed(value),
+        (_, Role::Temperature) => controls::current_temperature(value),
+        (_, Role::Illuminance) => value.as_f64().map(|lux| Value::from(lux.max(0.0001))),
         _ => Some(value.clone()),
     }
 }
@@ -836,6 +1033,8 @@ pub(crate) fn bridge_candidate(urn: &str) -> bool {
                     | "light"
                     | "curtain"
                     | "air-conditioner"
+                    | "heater"
+                    | "humidifier"
                     | "airer"
                     | "bath-heater"
                     | "fan"
@@ -870,6 +1069,8 @@ fn supports_primary(
         }
         Some("curtain") => matches!(control, Some(ControlGroup::Curtain { .. })),
         Some("air-conditioner") => matches!(control, Some(ControlGroup::AirConditioner { .. })),
+        Some("heater") => matches!(control, Some(ControlGroup::Heater { .. })),
+        Some("humidifier") => matches!(control, Some(ControlGroup::Humidifier { .. })),
         Some("fan") => matches!(control, Some(ControlGroup::Fan { .. })),
         Some("air-purifier") => matches!(control, Some(ControlGroup::Purifier { .. })),
         Some("temperature-sensor") => has(Kind::Temperature),
@@ -895,14 +1096,15 @@ pub(crate) fn bridge_profile(urn: &str, spec: &Profile, channel: Option<u16>) ->
     supports_primary(urn, &profile.capabilities, profile.controls.as_ref()).then_some(profile)
 }
 
-pub(crate) fn describe_profile(profile: &Profile) -> BTreeSet<&'static str> {
+pub(crate) fn describe_mapping(mapped: &[Mapped]) -> BTreeSet<&'static str> {
     use miot::ControlGroup;
-    let mut names = profile
-        .capabilities
+    let mut names = mapped
         .iter()
+        .flat_map(|device| &device.capabilities)
         .map(|cap| match cap.role {
             Role::Brightness => "brightness",
             Role::ColorTemperature => "color_temperature",
+            Role::Rgb => "rgb",
             _ => match cap.kind {
                 Kind::Switch => "switch",
                 Kind::Outlet => "outlet",
@@ -914,14 +1116,16 @@ pub(crate) fn describe_profile(profile: &Profile) -> BTreeSet<&'static str> {
                 Kind::Illuminance => "illuminance",
                 Kind::AirQuality => "air_quality",
                 Kind::Filter => "filter_life",
+                Kind::RelayFan => "fan",
             },
         })
         .collect::<BTreeSet<_>>();
-    if let Some(control) = &profile.controls {
+    for control in mapped.iter().filter_map(|device| device.controls.as_ref()) {
         names.insert(match control {
             ControlGroup::Curtain { .. } => "curtain",
             ControlGroup::Airer { .. } => "airer_lift",
-            ControlGroup::AirConditioner { .. } => "thermostat",
+            ControlGroup::AirConditioner { .. } | ControlGroup::Heater { .. } => "thermostat",
+            ControlGroup::Humidifier { .. } => "humidifier",
             ControlGroup::Fan { .. } => "fan",
             ControlGroup::Purifier { .. } => "air_purifier",
         });
@@ -934,18 +1138,81 @@ fn limit_capabilities(capabilities: &mut Vec<Capability>, group: &mut Option<mio
         cap.level
             .is_none_or(|level| HapLightLevel::new(level).is_some())
     });
-    if let Some(miot::ControlGroup::AirConditioner { limits, .. }) = group
-        && controls::target_range(*limits).is_none()
+    if group
+        .as_ref()
+        .and_then(miot::ControlGroup::thermostat)
+        .is_some_and(|device| controls::target_range(device.limits).is_none())
     {
         *group = None;
     }
 }
 
-pub(crate) fn profile_accessory_count(profile: &Profile) -> u8 {
-    1 + u8::from(separate_airer_light(
-        &profile.capabilities,
-        profile.controls.as_ref(),
-    ))
+pub(crate) fn project(device: &miot::Device, did: &str, mut profile: Profile) -> Vec<Mapped> {
+    profile.attach(did);
+    let name: String = device
+        .name
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(100)
+        .collect();
+    let name = if name.trim().is_empty() {
+        "HomeFerry device".into()
+    } else {
+        name
+    };
+    let mut accessory = Mapped {
+        key: device.key.clone(),
+        urn: device.urn.clone(),
+        name,
+        capabilities: Vec::new(),
+        controls: profile.controls,
+        airer_light: false,
+        relay_identity: (device.mapping.base_generation != 0)
+            .then_some((0, device.mapping.base_generation)),
+    };
+    let mut projected = Vec::new();
+    let split_labels = profile.capabilities.len() > 1;
+    for mut cap in profile.capabilities {
+        let channel = cap.property.siid;
+        let mapping = (cap.kind == Kind::Switch && cap.role == Role::Power && cap.writable)
+            .then(|| device.mapping.channels.get(&channel))
+            .flatten();
+        match mapping {
+            Some(mapping) if mapping.hidden => (),
+            Some(mapping) if mapping.generation != 0 => {
+                cap.kind = match mapping.kind {
+                    miot::RelayType::Switch => Kind::Switch,
+                    miot::RelayType::Lightbulb => Kind::Light,
+                    miot::RelayType::Outlet => Kind::Outlet,
+                    miot::RelayType::Fan => Kind::RelayFan,
+                };
+                let name = if split_labels {
+                    let suffix = format!(" · 通道 {channel}");
+                    let end = accessory.name.floor_char_boundary(64 - suffix.len());
+                    format!("{}{suffix}", &accessory.name[..end])
+                } else {
+                    accessory.name.clone()
+                };
+                projected.push(Mapped {
+                    name,
+                    key: device.key.clone(),
+                    urn: device.urn.clone(),
+                    capabilities: vec![cap],
+                    controls: None,
+                    airer_light: false,
+                    relay_identity: Some((channel, mapping.generation)),
+                });
+            }
+            _ => accessory.capabilities.push(cap),
+        }
+    }
+    if let Some(light) = split_airer_light(&mut accessory) {
+        projected.push(light);
+    }
+    if accessory.controls.is_some() || !accessory.capabilities.is_empty() {
+        projected.push(accessory);
+    }
+    projected
 }
 
 fn separate_airer_light(capabilities: &[Capability], control: Option<&miot::ControlGroup>) -> bool {
@@ -972,6 +1239,7 @@ pub(super) fn split_airer_light(device: &mut Mapped) -> Option<Mapped> {
         capabilities: lights,
         controls: None,
         airer_light: true,
+        relay_identity: None,
     })
 }
 
@@ -998,6 +1266,7 @@ fn iid(cap: &Capability) -> u64 {
         Role::Humidity => 8,
         Role::Brightness => 12,
         Role::ColorTemperature => 14,
+        Role::Rgb => return 1_500_000 + u64::from(cap.property.siid) * 3,
         role => {
             let offset = match role {
                 Role::Contact => 0,

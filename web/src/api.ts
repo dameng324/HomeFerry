@@ -45,7 +45,9 @@ export interface Inventory {
   snapshot: { region: string; fetched_at: number; homes: Home[]; devices: Device[] } | null;
 }
 
-export type BridgePreview = { state: 'verified'; capabilities: string[]; accessories: number }
+export type RelayType = 'switch' | 'lightbulb' | 'outlet' | 'fan';
+export type RelayMapping = { siid: number; kind: RelayType; hidden: boolean };
+export type BridgePreview = { state: 'verified'; capabilities: string[]; accessories: number; channels?: RelayMapping[] }
   | { state: 'unverified' | 'specification_unavailable' | 'unsupported' | 'missing_relay_parent' | 'profile_mismatch' };
 
 export interface Selection {
@@ -55,6 +57,7 @@ export interface Selection {
   capabilities: Record<string, string[]>;
   previews?: Record<string, BridgePreview>;
   limit: number;
+  accessory_count?: number;
 }
 
 export type ControlKind = 'switches' | 'lights' | 'air-conditioners' | 'airers' | 'bath-heaters';
@@ -143,7 +146,8 @@ export type ControlValue = { field: 'power'; value: boolean }
 
 export class HttpError extends Error {
   constructor(readonly status: number, readonly requestId: string | null,
-    readonly operation: string | null = null, readonly failureTime: string | null = null) { super(`HTTP ${status}`); }
+    readonly operation: string | null = null, readonly failureTime: string | null = null,
+    readonly accessoryLimit: { current: number; projected: number; maximum: number } | null = null) { super(`HTTP ${status}`); }
 }
 
 async function request(path: string, init?: RequestInit) {
@@ -154,8 +158,14 @@ async function request(path: string, init?: RequestInit) {
   if (response.status === 401 && response.headers.get('WWW-Authenticate')?.startsWith('Bearer ')) {
     expireLogin(token);
   }
-  if (!response.ok) throw new HttpError(response.status, response.headers.get('X-HomeFerry-Request-Id'),
-    response.headers.get('X-HomeFerry-Operation'), response.headers.get('X-HomeFerry-Failure-Time'));
+  if (!response.ok) {
+    const body = response.status === 409 && response.headers.get('Content-Type')?.includes('application/json')
+      ? await response.json().catch(() => null) : null;
+    const limit = body?.error === 'bridge_accessory_limit_exceeded'
+      && [body.current, body.projected, body.maximum].every(Number.isSafeInteger) ? body : null;
+    throw new HttpError(response.status, response.headers.get('X-HomeFerry-Request-Id'),
+      response.headers.get('X-HomeFerry-Operation'), response.headers.get('X-HomeFerry-Failure-Time'), limit);
+  }
   return response;
 }
 
@@ -198,6 +208,7 @@ export const api = {
   select: (id: string, selected: boolean) => request('/api/miot/inventory/selection', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, selected }),
   }),
+  mapRelay: (id: string, channel: RelayMapping) => postJson('/api/miot/inventory/mapping', { id, ...channel }),
 };
 
 export function explainXiaomiQr(error: unknown): string {
@@ -212,6 +223,10 @@ export function explainXiaomiQr(error: unknown): string {
 }
 
 export function explain(error: unknown): string {
+  if (error instanceof HttpError && error.accessoryLimit) {
+    const { current, projected, maximum } = error.accessoryLimit;
+    return `超出单桥配件限额（当前 ${current}、变更后 ${projected}、最多 ${maximum}，含桥接器）。`;
+  }
   if (!(error instanceof HttpError)) return '无法连接 HomeFerry，请确认服务仍在运行。';
   switch (error.status) {
     case 400: return '请求无效，设备可能已从清单中移除。';

@@ -1,6 +1,6 @@
 # Lightbulb · `43`
 
-HAP service UUID `00000043-0000-1000-8000-0026BB765291`. Published with optional Brightness and ColorTemperature.
+HAP 服务 UUID 为 `00000043-0000-1000-8000-0026BB765291`。根据设备规格发布 Brightness、ColorTemperature、Hue 和 Saturation。
 
 [HomeKit service index](device-capabilities.md) · [Xiaomi lights](../xiaomi/0000A001-light.md)
 
@@ -16,7 +16,7 @@ The public `yeelink.light.ceiling1` example uses MIoT service `2`. Read `(2,1)`,
 
 Apple's public R1 and Open Source ADK reference lists `50..400` mirek (`2500..20000 K`). The verified `2700..6500 K` Yeelight ranges fit entirely within it. A warmer endpoint below `2500 K` would exceed `400` mirek. [Range comparison](../../features/2026-11-26-xiaomi-property-event-feasibility/spec.md#temperature-and-light-ranges)
 
-For color-capable lights, the HAP catalog also defines `Hue` (`13`, float, `0..360°`, step `1`, `pr,pw,ev`) and `Saturation` (`2F`, float, `0..100%`, step `1`, `pr,pw,ev`). Check whether a new device offers hue and saturation, packed RGB, color temperature or a switchable color mode before mapping them. [Xiaomi light properties](../xiaomi/0000A001-light.md)
+符合条件的 24 位 RGB 灯发布可读写、可订阅的 `Hue`（`13`，`0..360°`）和 `Saturation`（`2F`，`0..100%`），步长均为 1。同一批里的两项合成一次 RGB 写入。单项写入使用最近观测的另一项。一个批次同时写色温和 RGB 会被拒绝。 [米家灯属性](../xiaomi/0000A001-light.md)
 
 ## Optional HAP characteristics
 

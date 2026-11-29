@@ -181,7 +181,8 @@ async fn verify_bridge_eligibility(app: &Router, cloud: &Provider) {
     );
     assert_eq!(
         initial["previews"]["fixture-relay.s3"],
-        json!({"state":"verified","capabilities":["switch"],"accessories":1})
+        json!({"state":"verified","capabilities":["switch"],"accessories":1,
+               "channels":[{"hidden":false,"kind":"switch","siid":3}]})
     );
     assert_eq!(
         initial["previews"]["fixture-missing-spec"]["state"],

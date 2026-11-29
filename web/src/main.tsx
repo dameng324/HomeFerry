@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, explain, explainXiaomiQr, HttpError, type AccountStatus, type Device, type Inventory, type Management, type Selection, type Region } from './api';
+import { api, explain, explainXiaomiQr, HttpError, type AccountStatus, type Device, type Inventory, type Management, type Selection, type Region, type RelayType } from './api';
 import { groupDevices } from './device-groups';
 import { controlKind, DeviceDialog, PowerButton, controlError, powerUnconfirmed, useDevicePower } from './device-controls';
 import { confirmPower } from './power-confirmation';
@@ -44,7 +44,8 @@ function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: Ton
 
 const bridgeLabels: Record<string, string> = {
   switch: '开关', outlet: '插座', light: '灯光', brightness: '亮度', color_temperature: '色温',
-  curtain: '窗帘开度', airer_lift: '晾衣架升降', thermostat: '空调温控', fan: '风扇', air_purifier: '净化器',
+  curtain: '窗帘开度', airer_lift: '晾衣架升降', thermostat: '温控', fan: '风扇', air_purifier: '净化器',
+  rgb: '彩光', humidifier: '加湿器',
   contact: '门窗开合', occupancy: '有人／无人', illuminance: '照度', temperature: '温度', humidity: '湿度',
   air_quality: '空气质量', filter_life: '滤芯寿命',
 };
@@ -315,9 +316,31 @@ function App({ signOut }: { signOut?: () => void }) {
       {device.online === null && <span className="device-offline">连接状态未知</span>}
       <div className="device-bridge-preview">
         <span>{eligibility}{selected && ' · 已选择'}{published && ' · 已发布'}</span>
-        {features?.length ? <details><summary>Apple 家庭配件预览</summary>
+        {preview?.state === 'verified' || features?.length ? <details><summary>Apple 家庭配件预览</summary>
           {preview?.state === 'verified' && <p>{preview.accessories} 个配件</p>}
-          <p>{features.join('、')}</p>
+          {Boolean(features?.length) && <p>{features?.join('、')}</p>}
+          {preview?.state === 'verified' && preview.channels?.map((channel, index) =>
+            <div className="bridge-channel" key={channel.siid}>
+              <label>通道 {index + 1} 类型
+                <select value={channel.kind} disabled={Boolean(pending || pendingPower)} onChange={event => {
+                  const kind = event.currentTarget.value as RelayType;
+                  if (kind === channel.kind) return;
+                  if (window.confirm('更换类型会替换这个回路在 Apple 家庭中的配件。房间、场景和自动化可能需要重新设置。')) {
+                    void act(device.id, () => api.mapRelay(device.id, { ...channel, kind }), '已保存配件类型。');
+                  }
+                }}>
+                  <option value="switch">开关</option>
+                  <option value="lightbulb">灯</option>
+                  <option value="outlet">插座</option>
+                  <option value="fan">风扇</option>
+                </select>
+              </label>
+              <label><input type="checkbox" checked={!channel.hidden} disabled={Boolean(pending || pendingPower)}
+                onChange={event => {
+                  const hidden = !event.currentTarget.checked;
+                  void act(device.id, () => api.mapRelay(device.id, { ...channel, hidden }), '已保存通道设置。');
+                }} />桥接此通道</label>
+            </div>)}
         </details> : preview?.state === 'profile_mismatch' && <p>设备规格缺少桥接所需的控制或读数。</p>}
       </div>
       {control && <div className="device-card-power">
@@ -407,6 +430,7 @@ function App({ signOut }: { signOut?: () => void }) {
           {!snapshot ? <Empty icon="device" title="还没有设备清单" text={canRefresh ? '点击「刷新设备」读取米家家庭和设备。' : '先在连接设置中授权米家账号，再刷新设备。'} action={!canRefresh && <a href="#connection" className="button secondary">前往连接设置</a>} /> : <section className="panel device-panel">
             <div className="toolbar"><label className="search"><Icon name="search" size={17} /><input aria-label="搜索设备" placeholder="搜索名称、型号或设备 ID" value={search} onChange={e => setSearch(e.target.value)} /></label><label><span className="sr-only">按家庭筛选</span><select value={homeFilter} onChange={e => setHomeFilter(e.target.value)}><option value="">全部家庭</option>{snapshot.homes.map(home => <option key={home.id} value={home.id}>{home.name}</option>)}</select></label><label className="check"><input type="checkbox" checked={selectedOnly} onChange={e => setSelectedOnly(e.target.checked)} />仅显示已选择</label></div>
             {!selection?.enabled && <p className="device-hint">当前清单缺少可识别的账号归属，不能保存桥接选择。</p>}
+            {selection?.enabled && selection.accessory_count !== undefined && <p className="device-hint">单桥配件 {selection.accessory_count}／{selection.limit}（含桥接器）</p>}
             {grouped.count ? <div className="device-groups">
               {grouped.homes.map(home => <section key={home.id} className="device-home">
                 <h2>{home.label}{home.shared && <span className="device-home-shared">共享家庭</span>}</h2>

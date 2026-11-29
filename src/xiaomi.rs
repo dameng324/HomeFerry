@@ -26,7 +26,7 @@ mod control_routes;
 mod devices;
 mod inventory_routes;
 mod qr;
-pub(crate) use devices::{Devices, LiftAcknowledgement, ReadError};
+pub(crate) use devices::{Devices, LiftAcknowledgement, PollError, ReadError};
 
 const BASE: &str = "/api/miot/auth";
 const COOKIE: &str = "hf_xiaomi_qr";
@@ -40,6 +40,7 @@ struct Inner {
     store: Arc<Database>,
     account: Mutex<Account>,
     operation: Arc<Mutex<()>>,
+    next_bridge_poll: Mutex<Option<tokio::time::Instant>>,
     cloud: inventory::Cloud,
     controls: control_routes::Catalog,
     bridge_specs: Arc<devices::BridgeSpecs>,
@@ -153,6 +154,7 @@ fn assemble(
             ..Default::default()
         }),
         operation: Arc::new(Mutex::new(())),
+        next_bridge_poll: Mutex::new(None),
     });
     let router = Router::new()
         .route(BASE, get(|| async { Redirect::to("/#connection") }))

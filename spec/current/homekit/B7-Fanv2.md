@@ -1,6 +1,6 @@
 # Fanv2 · `B7`
 
-HAP service UUID `000000B7-0000-1000-8000-0026BB765291`. Published for Dmaker P8.
+HAP 服务 UUID 为 `000000B7-0000-1000-8000-0026BB765291`，用于 Dmaker P8 和设为风扇的继电器回路。
 
 [HomeKit service index](device-capabilities.md) · [Xiaomi fans](../xiaomi/0000A005-fan.md)
 
@@ -11,6 +11,8 @@ HAP service UUID `000000B7-0000-1000-8000-0026BB765291`. Published for Dmaker P8
 | Active | `B0` | `uint8` | `pr,pw,ev` | `0` Inactive, `1` Active |
 
 ## Mapping notes
+
+继电器映射为风扇时只发布 `Active`，开关仍写原米家回路。
 
 Active controls power. RotationSpeed projects the P8 levels to `33`, `67` and `100` percent. A nonzero write selects the nearest nonzero level. A zero write switches power off and retains the native level. SwingMode controls horizontal oscillation.
 

@@ -1,8 +1,10 @@
 # Thermostat · `4A`
 
-HAP service UUID `0000004A-0000-1000-8000-0026BB765291`. Published for qualifying air conditioners.
+HAP 服务 UUID 为 `0000004A-0000-1000-8000-0026BB765291`，用于符合条件的空调和取暖器。
 
-[HomeKit service index](device-capabilities.md) · [Xiaomi air conditioners](../xiaomi/0000A004-air-conditioner.md) · [Xiaomi heater candidate](../xiaomi/0000A01A-heater.md)
+[HomeKit service index](device-capabilities.md) · [Xiaomi air conditioners](../xiaomi/0000A004-air-conditioner.md) · [米家取暖器](../xiaomi/0000A01A-heater.md)
+
+符合条件的米家取暖器也使用 Thermostat。设备提供电源、环境温度与目标温度，控制器可选择关闭或加热。开启时当前状态按电源显示为加热。硬件实际发热与待机行为须在真机上核对。
 
 ## Published characteristics
 

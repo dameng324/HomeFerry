@@ -27,6 +27,10 @@ pub(super) struct HapLightLevel {
 }
 
 impl HapLightLevel {
+    pub(super) fn is_temperature(&self) -> bool {
+        self.native.role == Role::ColorTemperature
+    }
+
     pub(super) fn new(native: miot::LightLevel) -> Option<Self> {
         let (min, max, step) = native.native_range();
         let (min, max) = match native.role {
@@ -110,6 +114,9 @@ pub(in crate::hap) enum Encoding {
     AirerTarget { up: u8, down: u8 },
     AirerHold(u8),
     Binary,
+    Fixed(u8),
+    Setpoint(Setpoint),
+    Color(super::color::Component),
     FanSpeed([u8; 3]),
     PurifierMode([u8; 3]),
 }
@@ -120,6 +127,8 @@ impl Encoding {
             Self::Scalar(role) => miot::normalize(*role, value.clone()),
             Self::LightLevel(level) => level.observe(value),
             Self::Binary => power_state(value).map(|on| json!(u8::from(on))),
+            Self::Fixed(value) => Some(json!(value)),
+            Self::Setpoint(range) => range.observe(value),
             Self::FanSpeed(levels) => {
                 if value.as_bool() == Some(false) {
                     Some(json!(0))
@@ -151,6 +160,11 @@ impl Encoding {
             Self::Scalar(role) => miot::normalize(*role, value.clone()),
             Self::LightLevel(level) => level.encode(value),
             Self::Binary => power_state(value).map(Value::from),
+            Self::Fixed(expected) => {
+                (value.as_u64()? == u64::from(*expected)).then(|| json!(expected))
+            }
+            Self::Setpoint(range) => range.encode(value),
+            Self::Color(axis) => axis.input(value).map(|value| json!(value)),
             Self::FanSpeed(levels) => {
                 let speed = value
                     .as_f64()
@@ -211,7 +225,8 @@ impl Characteristic<'_> {
 pub(super) fn service_type(group: &ControlGroup) -> &'static str {
     match group {
         ControlGroup::Curtain { .. } | ControlGroup::Airer { .. } => "8C",
-        ControlGroup::AirConditioner { .. } => "4A",
+        ControlGroup::AirConditioner { .. } | ControlGroup::Heater { .. } => "4A",
+        ControlGroup::Humidifier { .. } => "BD",
         ControlGroup::Fan { .. } => "B7",
         ControlGroup::Purifier { .. } => "BB",
     }
@@ -389,23 +404,84 @@ pub(super) fn characteristics<'a>(
                 ),
             ]
         }
-        ControlGroup::AirConditioner {
+        ControlGroup::Humidifier {
             power,
-            mode,
-            temperature,
+            humidity,
             setpoint,
-            modes,
             limits,
-            ..
         } => {
-            let Some(target) = target_range(*limits) else {
-                return Vec::new();
-            };
-            let selected = match lookup(power).and_then(power_state) {
-                Some(false) => Some(0),
-                Some(true) => lookup(mode).and_then(|value| modes.display(value)),
+            let active = lookup(power).and_then(power_state);
+            let humidity_value =
+                lookup(humidity).and_then(|value| miot::normalize(Role::Humidity, value.clone()));
+            let target = lookup(setpoint).and_then(|value| limits.observe(value));
+            let current = match active {
+                Some(false) => Some(json!(0)),
+                Some(true) => humidity_value
+                    .as_ref()
+                    .and_then(Value::as_f64)
+                    .zip(target.as_ref().and_then(Value::as_f64))
+                    .map(|(observed, target)| json!(if observed >= target { 1 } else { 2 })),
                 None => None,
             };
+            vec![
+                new(
+                    12,
+                    "B0",
+                    "uint8",
+                    binary_metadata(),
+                    active.map(|on| json!(u8::from(on))),
+                    Some((power, Encoding::Binary)),
+                ),
+                new(
+                    18,
+                    "B3",
+                    "uint8",
+                    json!({"minValue":0,"maxValue":3,"minStep":1,"valid-values":[0,1,2]}),
+                    current,
+                    None,
+                ),
+                new(
+                    19,
+                    "B4",
+                    "uint8",
+                    json!({"minValue":0,"maxValue":2,"minStep":1,"valid-values":[1]}),
+                    Some(json!(1)),
+                    Some((power, Encoding::Fixed(1))),
+                ),
+                new(
+                    20,
+                    "10",
+                    "float",
+                    json!({"minValue":0,"maxValue":100,"minStep":1,"unit":"percentage"}),
+                    humidity_value,
+                    None,
+                ),
+                new(
+                    21,
+                    "CA",
+                    "float",
+                    json!({"minValue":limits.min,"maxValue":limits.max,"minStep":limits.step,"unit":"percentage"}),
+                    target,
+                    Some((setpoint, Encoding::Setpoint(*limits))),
+                ),
+            ]
+        }
+        ControlGroup::AirConditioner { .. } | ControlGroup::Heater { .. } => {
+            let thermostat = group.thermostat().expect("温控配件");
+            let Some(target) = target_range(thermostat.limits) else {
+                return Vec::new();
+            };
+            let selected = match lookup(thermostat.power).and_then(power_state) {
+                Some(false) => Some(0),
+                Some(true) => match thermostat.mode {
+                    Some((mode, modes)) => lookup(mode).and_then(|value| modes.display(value)),
+                    None => Some(1),
+                },
+                None => None,
+            };
+            let modes = thermostat
+                .mode
+                .map_or_else(|| vec![0, 1], |(_, modes)| modes.valid_values());
             vec![
                 new(
                     8,
@@ -419,7 +495,7 @@ pub(super) fn characteristics<'a>(
                     9,
                     "33",
                     "uint8",
-                    json!({"minValue":0,"maxValue":3,"minStep":1,"valid-values":modes.valid_values()}),
+                    json!({"minValue":0,"maxValue":3,"minStep":1,"valid-values":modes}),
                     selected.map(|mode| json!(mode)),
                     None,
                 ),
@@ -428,7 +504,7 @@ pub(super) fn characteristics<'a>(
                     "11",
                     "float",
                     json!({"unit":"celsius","minValue":CURRENT_TEMPERATURE_MIN,"maxValue":CURRENT_TEMPERATURE_MAX,"minStep":0.1}),
-                    lookup(temperature).and_then(current_temperature),
+                    lookup(thermostat.temperature).and_then(current_temperature),
                     None,
                 ),
                 new(
@@ -436,7 +512,8 @@ pub(super) fn characteristics<'a>(
                     "35",
                     "float",
                     json!({"unit":"celsius","minValue":target.min,"maxValue":target.max,"minStep":0.1}),
-                    lookup(setpoint).and_then(|value| target_observation(*limits, target, value)),
+                    lookup(thermostat.setpoint)
+                        .and_then(|value| target_observation(thermostat.limits, target, value)),
                     None,
                 ),
                 new(
@@ -480,18 +557,14 @@ pub(super) fn climate_plan<'a>(
     writes: &[(u64, &Value)],
     lookup: impl Fn(&Property) -> Option<&'a Value>,
 ) -> Option<ClimatePlan> {
-    let ControlGroup::AirConditioner {
-        power,
-        mode,
-        temperature,
-        setpoint,
-        modes,
-        limits,
-    } = group
-    else {
-        return None;
-    };
-    let target_range = target_range(*limits)?;
+    let thermostat = group.thermostat()?;
+    let (power, temperature, setpoint, limits) = (
+        thermostat.power,
+        thermostat.temperature,
+        thermostat.setpoint,
+        thermostat.limits,
+    );
+    let target_range = target_range(limits)?;
     let (mut requested_mode, mut requested_temp) = (None, None);
     for &(iid, value) in writes {
         match iid {
@@ -511,7 +584,7 @@ pub(super) fn climate_plan<'a>(
             if powered != Some(false) {
                 commands.push((power.clone(), json!(false)));
             }
-        } else {
+        } else if let Some((mode, modes)) = thermostat.mode {
             if requested == 3 && modes.to_miot(requested).is_none() {
                 // Siri can request Auto on a device whose mode picker omits it.
                 let prefer_cooling = requested_temp
@@ -539,6 +612,13 @@ pub(super) fn climate_plan<'a>(
                     commands.push((setpoint.clone(), value));
                 }
             }
+        } else if matches!(requested, 1 | 3) {
+            requested = 1;
+            if powered != Some(true) {
+                commands.push((power.clone(), json!(true)));
+            }
+        } else {
+            return None;
         }
         responses.push((HVAC_MODE_IID, commands.len(), json!(requested)));
     }

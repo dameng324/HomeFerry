@@ -1,6 +1,6 @@
 # Xiaomi Devices in Apple Home
 
-The live bridge is opt-in. Connect a Xiaomi account and set `live: true` in the HAP settings. The dashboard's device list lets the local operator add or remove eligible devices. Bridge selection is scoped to an identified account and region. Select up to 24 devices. Unsupported capabilities are omitted. [Xiaomi inventory](device-discovery.md) · [HAP settings](homekit-bridge.md)
+实时桥接需连接米家账号并启用 HAP 的 `live: true`。选择和映射按账号及地区隔离。单桥可发布最多 150 个 HAP 配件对象，包含桥接器本身。一个设备拆成多个配件时分别计数。 [米家清单](device-discovery.md) · [HAP 设置](homekit-bridge.md)
 
 For device integration, use the [Xiaomi MIoT device reference](xiaomi/device-capabilities.md) and the [HomeKit HAP service reference](homekit/device-capabilities.md). They include model-specific examples and validation steps.
 
@@ -12,11 +12,13 @@ The dashboard requires a publishable profile from the full MIoT model revision b
 | --- | --- | --- |
 | Switch | `switch` device with a `switch` service and a readable and writable Boolean `on` | On and off. A split `lumi.ctrl_neutral2.v1` alias exposes its assigned relay using the matching parent device. |
 | Outlet and power strip | `outlet` or `power-strip` device with an `outlet` service and a readable and writable Boolean `on` | On and off. Outlet In Use follows the switch state. |
-| Light | `light` device and service with a readable and writable Boolean `on`, and optional readable and writable brightness percentages and Kelvin color temperature | On and off, brightness and color temperature where the device declares them |
+| 灯 | `light` 服务声明可读写布尔开关。可选亮度、开尔文色温及 24 位 RGB 属性须有可用范围。 | 开关、亮度、色温。RGB 配件另提供色相和饱和度。 |
 | Clothes airer | M1 Super revision 1 with a writable `motor-control` enum and a Boolean `light.on` | Separate WindowCovering and Lightbulb accessories. Lift position follows acknowledged endpoint commands. |
 | Bath heater | Viomi V1 revision 1 with a Boolean `light.on` | Lightbulb |
 | Curtain | `curtain` service with readable current and writable target position from 0 to 100 percent, plus a recognized movement status | Open, close, position slider, and opening, closing or stopped state |
 | Air conditioner | `air-conditioner` service with power, a readable and writable mode enum, a writable Celsius setpoint range and a readable ambient temperature property | One primary Thermostat with Off, the supported Heat, Cool and Auto modes, current temperature and one shared target temperature. The current operating state follows the power and mode reported by Xiaomi. |
+| 取暖器 | `heater` 服务声明可读写电源及摄氏设定范围，并有明确的环境温度属性 | Thermostat，提供关闭、加热、当前温度及设定温度。加热状态跟随电源。 |
+| 加湿器 | `humidifier` 服务声明可读写电源及目标湿度范围，并有明确的环境湿度属性 | HumidifierDehumidifier，提供开关和湿度设定。开启时根据当前湿度与目标值显示待机或加湿。 |
 | Temperature sensor or reading | Readable numeric `temperature` in Celsius from an `environment` or `temperature-sensor` service | Current temperature |
 | Humidity sensor or reading | Readable numeric `relative-humidity` in percent from an `environment` or `humidity-sensor` service | Current relative humidity |
 | T1 and T9 temperature and humidity sensors | Exact MiaoMiaoCe revisions with a combined `temperature-humidity-sensor` service | Separate temperature and humidity services on each accessory |
@@ -29,7 +31,7 @@ The dashboard requires a publishable profile from the full MIoT model revision b
 
 Device cards show bridge eligibility, selection and publication independently of connectivity. The expandable Apple Home preview lists projected capabilities and accessory count. A missing model, temporarily unavailable specification, missing split-relay parent or unsupported profile has its own explanation. Offline selected devices can still be removed.
 
-The selection API includes `previews` keyed by inventory device ID. A verified preview contains `state: "verified"`, `capabilities` and `accessories`. Accessory counts share the publisher's airer split rule. [Eligibility feature](../features/2026-11-26-device-bridge-eligibility/spec.md)
+选中设备的预览使用与发布相同的投影。规格暂不可用时，为已选项保留已知配件名额。设备卡片可将继电器回路设为开关、灯、插座或仅支持开关的风扇，也可隐藏回路。改类型会给该回路分配新 AID，其他回路保持原 AID/IID。隐藏后重新显示同一类型会沿用原身份。设置随选择保存在 `xiaomi-session.redb`，HAP 身份和配对保存在 `hap.redb`。停机备份同时保留两库。 [控制台 API](dashboard.md#http-contract) · [容量与身份验证](../features/2026-11-28-scale-and-device-customization/validation.md)
 
 ## Unsupported devices and capabilities
 
@@ -37,8 +39,8 @@ The selection API includes `previews` keyed by inventory device ID. A verified p
 | --- | --- |
 | Curtains and blinds | Motor-only curtains, blinds without the specified curtain service, tilt, stop commands, obstruction events and motor calibration |
 | Air conditioning | Dedicated Dry and Fan modes, fan speed, swing, humidity setpoint, vendor presets and direct compressor state |
-| Switches, lights and outlets | Stateless buttons, scene switches, RGB color, and energy and power metering |
-| Other devices | Door locks, cameras, robot vacuums, doorbells, humidifiers and unsupported appliance families are ineligible. For a supported device with a mapped primary service, qualifying temperature and humidity readings can appear alongside it. |
+| Switches, lights and outlets | Stateless buttons, scene switches, and energy and power metering |
+| Other devices | Door locks, cameras, robot vacuums, doorbells and unsupported appliance families are ineligible. For a supported device with a mapped primary service, qualifying temperature and humidity readings can appear alongside it. |
 | Protected outlet | The Aqara `lumi.plug.v1` is excluded from bridge selection, saved catalog restoration and command routing. |
 | Integrations | Generic MIoT Actions, MQTT updates, third-party overrides, local gateway and LAN control |
 
@@ -50,7 +52,7 @@ Specs are requested by public URN, without account credentials or device IDs, fr
 
 The HomeKit projection confines CurrentTemperature to `0..100 °C`. Writable target temperature and light color temperature use model steps inside `10..38 °C` and `50..400` mirek (`2500..20000 K`), respectively. Observations outside the published range appear at the nearest endpoint. Values that project to the same state produce no repeated notification. A thermostat or color-temperature control needs at least two distinct usable values for publication. [Range tests](../features/2026-11-26-native-dashboard-homekit-ranges/spec.md)
 
-- The bridge refreshes inventory on start and approximately every three minutes. Use the browser's **Refresh inventory** to check changes earlier. It polls device properties every five seconds when available and backs off for 30 seconds after a failed poll. Auth and inventory operations serialize with property transactions; a busy write returns a HAP error. Observation and controller command paths are separate, so a state change never triggers a provider write.
+- 桥接器启动时及约每三分钟刷新清单。后台属性轮询目标周期为 5 秒。每批最多 100 个属性，批次间隔至少 1.1 秒，属性请求最多 3 秒，单轮最多 25 秒。每账号云端操作串行，后台读在批次之间释放操作许可。HAP 写入最多等待 1.5 秒，定时写以剩余期限为准。属性读取收到 `429` 时按 30、60、120 秒退避，服从上游更长的 `Retry-After`。限流期间允许写入，旧观测按最近成功读取时间过期。观察与写入各自独立。
 - Successful property rows update HomeKit values and changed values notify subscribed controllers. A failed or missing property row does not overwrite other results and is reported as unavailable. Observations expire after 30 seconds. A write succeeds after the provider acknowledges the same device and property. Failed writes require a new controller request. A HAP request supports a command group for one device and multiple subscription changes. A thermostat command can include mode and target temperature. A light, P8 fan or M2 purifier can accept several writes to the same service. The bridge applies power-on before adjustments and explicit power-off after adjustments. It stops after the first unacknowledged provider write. Temperature writes use the model's range and step. The thermostat may display Dry and Fan as Cool. A repeated mode from the controller leaves the selected Xiaomi mode alone. A Siri Auto request for a model without Auto can fall back to Heat or Cool. Brightness and color temperature writes use the light's declared range and step.
 - Settings and bridge choices stay local. Selection is scoped to the account and region. HomeKit accessory IDs are allocated durably and are never reassigned to another device. The bridged switch, outlet, light and sensors derive distinct service and characteristic IDs from their MIoT service IDs and stable role slots. Curtains and air conditioners use a dedicated service slot within the existing accessory. Rename, room move, re-selection and restart preserve IDs provided the underlying provider identity is retained. Configuration changes bump the discovery configuration number. A previously announced topology is restored on boot for the same credential linkage while the cloud reconnects; live values are re-read rather than stored. Pairing keys and identity persist independently of accessory metadata.
 - Home and room names remain visible in HomeFerry. Manage Apple Home rooms separately. The Windows acceptance instance published two curtains and two air conditioners with its existing iPhone pairing. An independent HomeKit controller exercised the new controls and events against a synthetic Xiaomi backend. Physical control of the two types remains a separate acceptance check. [Verification](../features/2026-11-26-curtain-air-conditioner/spec.md)

@@ -60,10 +60,11 @@ impl TimedWrite {
         Response::json(200, json!({"status": 0}))
     }
 
-    fn consume(&mut self, pid: u64) -> bool {
+    fn consume(&mut self, pid: u64) -> Option<Instant> {
         self.prepared
             .take()
-            .is_some_and(|(expected, expires)| pid == expected && Instant::now() < expires)
+            .filter(|(expected, expires)| pid == *expected && Instant::now() < *expires)
+            .map(|(_, expires)| expires)
     }
 }
 
@@ -283,9 +284,8 @@ impl Graph {
         if batch.characteristics.is_empty() || batch.characteristics.len() > MAX_BATCH {
             return Response::json(400, json!({ "status": OUT_OF_RESOURCES }));
         }
-        if let Some(pid) = batch.pid
-            && !timed_write.consume(pid)
-        {
+        let expires = batch.pid.and_then(|pid| timed_write.consume(pid));
+        if batch.pid.is_some() && expires.is_none() {
             tracing::debug!(session = source, "HomeKit timed write rejected");
             let rejected: Vec<_> = batch
                 .characteristics
@@ -357,8 +357,10 @@ impl Graph {
                             grouped_results = Some((
                                 write.aid,
                                 group_result(
-                                    live.write_thermostat(write.aid, &writes, self, source)
-                                        .await,
+                                    live.write_thermostat(
+                                        write.aid, &writes, self, source, expires,
+                                    )
+                                    .await,
                                 ),
                             ));
                         }
@@ -375,6 +377,13 @@ impl Graph {
                     } else if let Some(target) = target {
                         if target.hold_position() && boolean(value) == Some(false) {
                             0
+                        } else if target.is_fixed() {
+                            if let Some((_, response)) = target.encode(value) {
+                                returned = Some(response);
+                                0
+                            } else {
+                                BAD_VALUE
+                            }
                         } else if target.is_grouped() {
                             if !live_write {
                                 live_write = true;
@@ -392,7 +401,9 @@ impl Graph {
                                     .collect();
                                 grouped_results = Some((
                                     write.aid,
-                                    group_result(live.write_service(writes, self, source).await),
+                                    group_result(
+                                        live.write_service(writes, self, source, expires).await,
+                                    ),
                                 ));
                             }
                             let (status, response) = group_response(&grouped_results, write);
@@ -402,7 +413,7 @@ impl Graph {
                             -70403
                         } else if let Some((payload, response)) = target.encode(value) {
                             live_write = true;
-                            match live.write(target, payload, self, source).await {
+                            match live.write(target, payload, self, source, expires).await {
                                 Ok(()) => {
                                     returned = Some(response);
                                     0

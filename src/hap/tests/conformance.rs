@@ -315,6 +315,7 @@ async fn allocations_survive_rename_removal_reorder_and_restart() {
         capabilities: Vec::new(),
         controls: None,
         airer_light: false,
+        relay_identity: None,
     };
     let a = || device("a-first", "Shared name");
     let b = || device("a-second", "Shared name");
@@ -387,8 +388,9 @@ async fn separating_an_existing_airer_preserves_lift_and_persists_light_identity
             commands: [1, 2, 0],
         }),
         airer_light: false,
+        relay_identity: None,
     };
-    let other_devices = (1..crate::miot::MAX_SELECTION)
+    let other_devices = (1..super::MAX_ACCESSORIES - 2)
         .map(|index| Mapped {
             key: format!("fixture-account/switch-{index}"),
             name: format!("Switch {index}"),
@@ -396,6 +398,7 @@ async fn separating_an_existing_airer_preserves_lift_and_persists_light_identity
             capabilities: Vec::new(),
             controls: None,
             airer_light: false,
+            relay_identity: None,
         })
         .collect::<Vec<_>>();
     let original_store = Arc::new(Store::open(&directory, topology()).unwrap());
@@ -414,13 +417,6 @@ async fn separating_an_existing_airer_preserves_lift_and_persists_light_identity
     let original_revision = original_store.revision();
     drop(original_store);
 
-    assert_eq!(
-        profile_accessory_count(&crate::miot::Profile {
-            capabilities: airer.capabilities.clone(),
-            controls: airer.controls.clone(),
-        }),
-        2
-    );
     let light = live::split_airer_light(&mut airer).unwrap();
     assert_eq!(light.key, airer.key);
     assert_eq!(light.capabilities[0].property, property(3));
@@ -450,7 +446,7 @@ async fn separating_an_existing_airer_preserves_lift_and_persists_light_identity
 
     let reopened = Store::open(&directory, topology()).unwrap();
     let (restored, _) = reopened.saved_catalog(link);
-    assert_eq!(restored.len(), crate::miot::MAX_SELECTION + 1);
+    assert_eq!(restored.len(), super::MAX_ACCESSORIES - 1);
     assert!(restored[&light_aid].airer_light);
     assert_eq!(restored[&combined_aid].name, "Airer");
     assert_eq!(reopened.id, original_bridge_id);

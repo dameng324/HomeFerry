@@ -646,6 +646,7 @@ dependencies = [
  "hap-transport",
  "hkdf",
  "httparse",
+ "httpdate",
  "mdns-sd 0.22.0",
  "png",
  "qrcode",
