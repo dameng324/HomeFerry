@@ -78,8 +78,11 @@ Dockerfile 通过 BuildKit cache mount 保留 npm 下载缓存、Cargo 依赖与
 推送与 `Cargo.toml` 版本一致的 `vX.Y.Z` Git 标签即可触发 [发布工作流](../../.github/workflows/ghcr.yml)：
 
 1. 分别在 `ubuntu-24.04`（`linux/amd64`）与 `ubuntu-24.04-arm`（`linux/arm64`）原生构建容器镜像并运行 Compose 冒烟测试。
-2. 构建并打包 Windows x64 与 Linux（`x86_64`、`aarch64`）单文件可执行压缩包，生成 `SHA256SUMS.txt` 并发布到 GitHub Releases。
-3. 组装多架构 OCI manifest 索引并发布 `<tag>` 与 `latest` 到 `ghcr.io/<owner>/homeferry`（使用 `GITHUB_TOKEN`），校验平台与 digest 一致性后通过 `skopeo copy --all` 同步推送到 `docker.cnb.cool/dameng324/homeferry`（使用 `CNB_TOKEN`）。
+2. 构建并打包 Windows x64 与 Linux（`x86_64`、`aarch64`）的单文件可执行压缩包。
+3. 将多架构镜像的版本标签与 `latest` 发布到 GHCR，校验平台和索引摘要后，用 `skopeo copy --all` 同步到 CNB。GHCR 使用 `GITHUB_TOKEN`，CNB 使用 `CNB_TOKEN`。GHCR 镜像包的公开可见性在包设置中管理。
+4. 镜像同步成功后，生成 `SHA256SUMS.txt`，自动创建 GitHub Release 并附上三个安装包与校验文件。同一标签已有 Release 时，流水线更新附件。
+
+[`v0.1.7` 发布](https://github.com/dameng324/HomeFerry/releases/tag/v0.1.7)已验证上述流程及双源免登录拉取。[发布任务](https://github.com/dameng324/HomeFerry/actions/runs/46261575187) · [验收记录](../features/2026-11-28-public-distribution-and-multiarch/spec.md#验收记录)
 
 ## 备份与恢复
 
