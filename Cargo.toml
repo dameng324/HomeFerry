@@ -1,6 +1,6 @@
 [package]
 name = "homeferry"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 description = "A lightweight, standalone smart home bridge written in Rust"
 license = "MIT"
